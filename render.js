@@ -966,7 +966,25 @@ void main(){
   c+=uFlash*vec3(1.,.9,.8);
   c=pow(c,vec3(1./2.2));
   c+= (fract(sin(dot(gl_FragCoord.xy+uTime,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
-  o=vec4(c,1.);
+  o=vec4(c,dot(c,vec3(.299,.587,.114)));
+}`;
+/* FXAA: smooths jagged edges of the final image (the scene renders without MSAA) */
+const FS_FXAA = HDR + `
+uniform sampler2D uSrc; uniform vec2 uRcp;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec2 p=vUv;
+  float lNW=texture(uSrc,p+vec2(-1,-1)*uRcp).a, lNE=texture(uSrc,p+vec2(1,-1)*uRcp).a, lSW=texture(uSrc,p+vec2(-1,1)*uRcp).a, lSE=texture(uSrc,p+vec2(1,1)*uRcp).a;
+  vec4 cM=texture(uSrc,p); float lM=cM.a;
+  float lMin=min(lM,min(min(lNW,lNE),min(lSW,lSE))), lMax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));
+  if(lMax-lMin<max(.0312,lMax*.125)){ o=vec4(cM.rgb,1.); return; }
+  vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)), (lNW+lSW)-(lNE+lSE));
+  float red=max((lNW+lNE+lSW+lSE)*(.25/8.),1./128.), rcp=1./(min(abs(dir.x),abs(dir.y))+red);
+  dir=clamp(dir*rcp,vec2(-8.),vec2(8.))*uRcp;
+  vec3 a=.5*(texture(uSrc,p+dir*(1./3.-.5)).rgb+texture(uSrc,p+dir*(2./3.-.5)).rgb);
+  vec3 b=a*.5+.25*(texture(uSrc,p-dir*.5).rgb+texture(uSrc,p+dir*.5).rgb);
+  float lB=dot(b,vec3(.299,.587,.114));
+  o=vec4((lB<lMin||lB>lMax)?a:b,1.);
 }`;
 const FS_BLOOM = HDR + `
 uniform sampler2D uSrc; uniform vec2 uDir; uniform float uThresh; uniform vec2 uTexel;
@@ -1009,6 +1027,7 @@ R.init = function (canvas) {
   P.part = program(VS_PART, FS_PART, 'particles');
   P.ribbon = program(VS_RIBBON, FS_PART, 'ribbons');
   P.post = program(VQ, FS_POST, 'post');
+  P.fxaa = program(VQ, FS_FXAA, 'fxaa');
   P.amb = program(VQ, FS_AMB, 'amb');
   T.amb = tex2D(1, 1, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.NEAREST, gl.CLAMP_TO_EDGE); F.amb = fbo([T.amb]);
   P.bloom = program(VQ, FS_BLOOM, 'bloom');
@@ -1065,7 +1084,8 @@ R.genNoise = function (shapeSize = 128, detailSize = 32) {
 
 R.resize = function (w, h, scale) {
   W = Math.max(2, w | 0); H = Math.max(2, h | 0); cloudScale = scale || cloudScale;
-  for (const k of ['meshC', 'meshD', 'hdr', 'c0', 'c1', 'h0a', 'h0b', 'h1a', 'h1b', 'bl1', 'bl2']) if (T[k]) gl.deleteTexture(T[k]);
+  for (const k of ['meshC', 'meshD', 'hdr', 'c0', 'c1', 'h0a', 'h0b', 'h1a', 'h1b', 'bl1', 'bl2', 'ldr']) if (T[k]) gl.deleteTexture(T[k]);
+  T.ldr = tex2D(W, H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, gl.CLAMP_TO_EDGE); if (F.ldr) gl.deleteFramebuffer(F.ldr); F.ldr = fbo([T.ldr], null);
   if (depthRB) gl.deleteRenderbuffer(depthRB);
   depthRB = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H);
   T.meshC = tex2D(W, H, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR, gl.CLAMP_TO_EDGE);
@@ -1380,13 +1400,14 @@ R.render = function (fs) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.bl1); bindTex(P.bloom, 'uSrc', T.bl2, 0); set(P.bloom, 'uDir', [1.25 / sizes.bw, 0]); set(P.bloom, 'uThresh', 0); drawQuad();
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.bl2); bindTex(P.bloom, 'uSrc', T.bl1, 0); set(P.bloom, 'uDir', [0, 1.25 / sizes.bh]); set(P.bloom, 'uThresh', 0); drawQuad();
   }
-  // 8. post to screen
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  // 8. post (tonemap) into an 8-bit image, then FXAA to the screen
+  gl.bindFramebuffer(gl.FRAMEBUFFER, F.ldr); gl.viewport(0, 0, W, H);
   const pp2 = P.post; gl.useProgram(pp2.p);
   bindTex(pp2, 'uHdr', T.hdr, 0); bindTex(pp2, 'uBloom', T.bl2, 1);
   const po = fs.post;
   set(pp2, 'uExpo', po.expo); set(pp2, 'uGloc', po.gloc); set(pp2, 'uRed', po.red); set(pp2, 'uFlash', po.flash); set(pp2, 'uTime', fs.time % 100); set(pp2, 'uFull', [W, H]); set(pp2, 'uBloomOn', fs.q.bloom ? 1 : 0);
   drawQuad();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(P.fxaa.p); bindTex(P.fxaa, 'uSrc', T.ldr, 0); set(P.fxaa, 'uRcp', [1 / W, 1 / H]); drawQuad();
   R.VP = VP;
   return VP;
 };

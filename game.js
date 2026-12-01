@@ -10,10 +10,10 @@ const ON_GH = /github\.io$/.test(location.hostname) || /^\/Stratovant\//i.test(l
 
 /* ---------------- settings ---------------- */
 const QUAL = {
-  low: { scale: 4, steps: 64, shadow: 0, bloom: 0, res: 0.7, trees: 30, label: 'Low' },
-  medium: { scale: 3, steps: 96, shadow: 1, bloom: 1, res: 0.85, trees: 60, label: 'Medium' },
+  low: { scale: 4, steps: 64, shadow: 0, bloom: 0, res: 0.8, trees: 30, label: 'Low' },
+  medium: { scale: 3, steps: 96, shadow: 1, bloom: 1, res: 1.0, trees: 60, label: 'Medium' },
   high: { scale: 2, steps: 140, shadow: 1, bloom: 1, res: 1.0, trees: 100, label: 'High' },
-  ultra: { scale: 2, steps: 200, shadow: 1, bloom: 1, res: 1.25, trees: 160, label: 'Ultra' }
+  ultra: { scale: 2, steps: 200, shadow: 1, bloom: 1, res: 1.0, trees: 160, label: 'Ultra' }
 };
 const S = Object.assign({ quality: 'medium', coverage: 0.55, tod: 15.0, fcs: 'normal', units: 'metric', mouseStick: true, invert: false, infFuel: false, infAmmo: false, cirrus: 0.8, sens: 1 }, load());
 function load() { try { return JSON.parse(localStorage.getItem('f22sbx') || '{}'); } catch (e) { return {}; } }
@@ -159,7 +159,7 @@ addEventListener('keydown', e => {
     case 'KeyG': jet.gearCmd = jet.gearCmd > 0.5 ? 0 : 1; if (jet.onGround && jet.gearCmd === 0) { jet.gearCmd = 1; msg('Gear locked — weight on wheels', '#ffb04a'); } else msg(jet.gearCmd ? 'Gear down' : 'Gear up'); audio.click(); break;
     case 'KeyF': if (AST.on) { plantFlag(); break; } jet.flapCmd = jet.flapCmd >= 1 ? 0 : jet.flapCmd + 0.5; msg('Flaps ' + ['up', 'takeoff', 'landing'][jet.flapCmd * 2]); audio.click(); break;
     case 'KeyB': if (jet.alt > 100000) break; jet.airbrakeCmd = jet.airbrakeCmd ? 0 : 1; msg(jet.airbrakeCmd ? 'Speed brake out' : 'Speed brake in'); audio.click(); break;
-    case 'Space': if (AST.on || EJ) break; if (!jet.crashed) { if (jet.d.starship === 1) { if (!doStage()) msg(jet.onPad ? 'Light the engines first (Shift)' : 'Cannot stage now', '#ffb04a'); break; } if (isF22() && !F22C.arm) { msg('Master arm is SAFE — flip MASTER ARM on the left console', '#ffb04a'); break; } if (world.fireMissile()) { } } break;
+    case 'Space': if (EJ && !AST.on) { ejPull(); break; } if (AST.on || EJ) break; if (!jet.crashed) { if (jet.d.starship === 1) { if (!doStage()) msg(jet.onPad ? 'Light the engines first (Shift)' : 'Cannot stage now', '#ffb04a'); break; } if (isF22() && !F22C.arm) { msg('Master arm is SAFE — flip MASTER ARM on the left console', '#ffb04a'); break; } if (world.fireMissile()) { } } break;
     case 'Digit1': selectWeapon(0); break;
     case 'Digit2': selectWeapon(1); break;
     case 'Digit3': if (jet.d.weapons.length > 2) selectWeapon(2); break;
@@ -2259,7 +2259,7 @@ const CONTROLS = [
   ['V / Shift+V', 'Next / previous camera (chase, cockpit, wings, tail, belly, nose, fly-by)'], ['Right mouse drag · C + mouse', 'Look around'], ['Mouse wheel', 'Zoom'],
   ['H · Esc · R', 'This help · menu · respawn after a crash or ejection'],
   ['Parachute', ''],
-  ['A / D · W', 'Steer left / right · drive forward'], ['V · right mouse drag', 'Helmet / outside view · look around (look up at the canopy)'], ['R', 'Respawn'],
+  ['Space', 'Open the parachute (in free fall it also opens itself at 1,000 m)'], ['A / D · W', 'Steer left / right · drive forward'], ['V · right mouse drag', 'Helmet / outside view · look around (look up at the canopy)'], ['R', 'Respawn'],
   ['On foot', ''],
   ['K', 'Climb out / board again (when stopped)'], ['W / S · A / D · Q / E', 'Walk · turn · side-step'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
   ['Gamepad', ''],
@@ -3167,8 +3167,9 @@ function autoQuality() {
 /* ---------------- resize / quality ---------------- */
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
-  const rs = Math.min(DPR, 1) * (QUAL[S.quality].res || 1) * (S.quality === 'ultra' ? Math.min(DPR, 1.5) : 1);
-  const w = innerWidth, h = innerHeight;
+  // render at the screen's real pixel density (high-DPI laptops included), capped so very large screens stay fast
+  const w = innerWidth, h = innerHeight, cap = S.quality === 'ultra' ? 8.3e6 : S.quality === 'high' ? 5.2e6 : 3.7e6;
+  let rs = DPR * (QUAL[S.quality].res || 1); if (w * h * rs * rs > cap) rs = Math.sqrt(cap / (w * h));
   canvas.width = Math.round(w * rs); canvas.height = Math.round(h * rs);
   hud.width = Math.round(w * DPR); hud.height = Math.round(h * DPR);
   R.resize(canvas.width, canvas.height, QUAL[S.quality].scale);
@@ -4476,12 +4477,14 @@ function ejStep(dt) {
       spawn({ p: E.pos.slice(), v: add(E.vel, scl(spine, -30)), s: 1.2, g: 5, life: 2.5, k: 0, c: [0.8, 0.78, 0.75, 0.55] }); }
     E.vel = add(E.vel, scl(a, dt)); E.pos = add(E.pos, scl(E.vel, dt));
     E.q = qnorm(qmul(qaxis(qrot(E.q, [1, 0, 0]), 0.5 * dt), E.q));   // the seat pitches back a little as it stabilises
-    const spd = len(sub(E.vel, wind));
-    if (E.t > 1.6 && alt > 4500) { E.phase = 'free'; E.t = 0; ejSeparate(); msg('Above 4,500 m — drogue out, free fall until the main parachute opens', '#9fd4ff'); }
+    const spd = len(sub(E.vel, wind)), agl = alt - Math.max(FM.ground(E.pos[0], E.pos[2]), 0);
+    if (E.t > 1.6 && agl > 1000) { E.phase = 'free'; E.t = 0; ejSeparate(); msg('Seat away — free fall. SPACE opens the parachute (it opens itself at 1,000 m)', '#9fd4ff'); }
     else if (E.t > 1.8 && spd < 150) { ejSeparate(); ejChute(); }
-  } else if (E.phase === 'free') {   // stabilised free fall under the drogue
-    E.vel = add(E.vel, scl(add(g, ejDrag(sub(E.vel, wind), 0.0034 * sig)), dt)); E.pos = add(E.pos, scl(E.vel, dt));
-    if (alt < 4500) ejChute();
+  } else if (E.phase === 'free') {   // stabilised free fall: A/D turn, W tracks forward; SPACE pulls the ripcord, the automatic opener fires at 1,000 m
+    E.yaw += (k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')) * dt * 1.2;
+    const f = [Math.sin(E.yaw), 0, -Math.cos(E.yaw)];
+    E.vel = add(E.vel, scl(add(add(g, ejDrag(sub(E.vel, wind), 0.0034 * sig)), scl(f, (k('KeyW') || k('ArrowUp')) ? 9 : 0)), dt)); E.pos = add(E.pos, scl(E.vel, dt));
+    if (alt - Math.max(FM.ground(E.pos[0], E.pos[2]), 0) < 1000) { msg('Automatic opener — 1,000 m', '#ffb04a'); ejChute(); }
   } else if (E.phase === 'chute') {   // round canopy: ~6.5 m/s descent at sea level, drifts with the wind, A/D turn, W drives forward
     E.inflate = Math.min(1, E.inflate + dt / 1.6);
     E.yaw += (k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')) * dt * 0.55;
@@ -4498,6 +4501,12 @@ function ejStep(dt) {
     if (E.phase === 'water') { E.pos[1] = Math.sin(time * 1.3) * 0.25 - 0.9; }
     else if (!AST.on && E.t > 1.2 && !E.walked) { E.walked = true; ejToFoot(); }
   }
+}
+function ejPull() {   // SPACE: open the parachute now (after the seat has fired)
+  const E = EJ; if (!E) return;
+  if (E.phase === 'free') ejChute();
+  else if (E.phase === 'seat' && E.t > 0.8) { ejSeparate(); ejChute(); }
+  else if (E.phase === 'chute') msg('Parachute already open', '#9fd4ff');
 }
 function ejSeparate() {
   const E = EJ; E.seat = { pos: E.pos.slice(), q: E.q.slice(), vel: add(E.vel, [0, -2, 0]), axis: qrot(E.q, [1, 0, 0]), w: 1.5 };
@@ -4585,12 +4594,12 @@ function drawEjectHUD(w, h) {
   const E = EJ, agl = E.pos[1] - Math.max(FM.ground(E.pos[0], E.pos[2]), 0);
   ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(10,14,18,0.6)'; ctx.fillRect(16, h - 150, 300, 134);
   ctx.fillStyle = '#ffd27a'; ctx.font = '700 18px "Barlow Condensed", sans-serif';
-  ctx.fillText({ canopy: 'CANOPY JETTISON', seat: 'SEAT ROCKET', free: 'FREE FALL · DROGUE', chute: 'UNDER CANOPY', landed: 'ON THE GROUND', water: 'IN THE WATER' }[E.phase], 30, h - 124);
+  ctx.fillText({ canopy: 'CANOPY JETTISON', seat: 'SEAT ROCKET', free: 'FREE FALL — SPACE TO OPEN', chute: 'UNDER CANOPY', landed: 'ON THE GROUND', water: 'IN THE WATER' }[E.phase], 30, h - 124);
   ctx.fillStyle = '#e8f0ec'; ctx.font = '600 16px "Barlow Condensed", sans-serif';
   ctx.fillText('Height ' + Math.round(agl) + ' m   ·   descent ' + Math.max(0, -E.vel[1]).toFixed(1) + ' m/s', 30, h - 98);
   ctx.fillText('Speed ' + Math.round(len(E.vel) * 3.6) + ' km/h', 30, h - 76);
   ctx.fillStyle = '#9fb4c4'; ctx.font = '500 14px "Barlow Condensed", sans-serif';
-  ctx.fillText(E.phase === 'chute' ? 'A/D steer · W drive forward · V camera · right-drag look' : 'V camera · right-drag look · R respawn', 30, h - 52);
+  ctx.fillText(E.phase === 'chute' ? 'A/D steer · W drive forward · V camera · right-drag look' : E.phase === 'free' || E.phase === 'seat' ? 'SPACE open parachute · A/D turn · W track forward · V camera' : 'V camera · right-drag look · R respawn', 30, h - 52);
   ctx.fillText(jet.crashed ? 'Your ' + (PLANES[E.plane] ? PLANES[E.plane].label : 'jet') + ' crashed' : 'Your jet is flying on without you', 30, h - 30);
 }
 
