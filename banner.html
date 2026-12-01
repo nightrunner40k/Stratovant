@@ -171,14 +171,14 @@ function frame() {
   const t = clock.getElapsedTime();
   const L = 6, p = (t % L) / L * Math.PI * 2;   // one seamless cycle every 6 seconds
   // flight: the formation sways in place and loops
-  formation.position.x = 4.5 + Math.sin(p) * 0.2;   // formation sits right of the title, fully in frame
-  formation.position.y = -0.1 + Math.sin(p * 2) * 0.08;   // flies a bit lower, above the subtitle line
+  formation.position.x = 4.5 + Math.sin(p) * 0.04;   // formation sits right of the title, fully in frame
+  formation.position.y = -0.1 + Math.sin(p * 2) * 0.02;   // flies a bit lower, above the subtitle line
   formation.children.forEach((j, i) => {
-    j.rotation.z = Math.sin(p * 2 + i) * 0.015;   // gentle roll
+    j.rotation.z = 0;   // gentle roll
   });
   updateStreaks(t);
   clouds.forEach((c, i) => { c.position.x = ((c.position.x + 0.006 * (i % 2 ? 1 : 1.6)) + 40) % 80 - 40; });
-  camera.position.x = Math.sin(p) * 0.1;
+  camera.position.x = 0;
   camera.lookAt(0, 0, 0);
   renderer.render(scene, camera);
 }
