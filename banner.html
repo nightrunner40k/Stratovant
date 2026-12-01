@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATOVANT F-22 Formation Banner 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#0b1118;display:grid;place-items:center;overflow:hidden}
+  .banner{position:relative;width:min(1200px,100vw);aspect-ratio:4/1;overflow:hidden;border-radius:6px}
+  #c{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+  .title{position:absolute;left:4.5%;top:14%;font:800 clamp(36px,6.2vw,80px)/1 'Big Shoulders Stencil Display',Impact,sans-serif;letter-spacing:.08em;color:#ffffff;text-shadow:2px 2px 0 #0b1118,0 0 14px rgba(255,190,110,.3);pointer-events:none}
+  .sub{position:absolute;left:4.7%;top:62%;font:clamp(14px,1.8vw,20px) "Share Tech Mono",monospace;letter-spacing:.14em;color:#ffe2a8;text-shadow:2px 2px 0 #0b1118,0 0 10px rgba(0,0,0,.6);text-transform:uppercase;pointer-events:none}
+  .sub2{position:absolute;left:4.7%;top:43%;font:clamp(14px,1.8vw,20px) "Share Tech Mono",monospace;letter-spacing:.14em;color:#ffe2a8;text-shadow:2px 2px 0 #0b1118,0 0 10px rgba(0,0,0,.6);pointer-events:none}
+  #status{position:absolute;right:12px;bottom:8px;font:12px monospace;color:#cbd5df;opacity:.7}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="banner">
+  <canvas id="c"></canvas>
+  <div class="title">STRATOVANT</div>
+  <div class="sub2">Formation flight</div>
+  <div class="sub">F-22 Raptor</div>
+  <div id="status">loading model…</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const params = new URLSearchParams(location.search);
+const flip = !params.has('noflip');                // jets face right by default; ?noflip turns them back around
+const canvas = document.getElementById('c');
+const PX_W = 320, PX_H = 80;   // the banner's 'pixel grid': smaller = chunkier pixels
+const status = document.getElementById('status');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+// sunset sky: vertical gradient on a big backdrop
+const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: {},
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `varying vec3 vP;
+      void main(){
+        float h = clamp(vP.y*0.5+0.5, 0.0, 1.0);
+        vec3 top = vec3(0.05,0.10,0.19), mid = vec3(0.17,0.25,0.36), low = vec3(0.85,0.55,0.35), hor = vec3(0.98,0.80,0.58);
+        vec3 c = mix(hor, low, smoothstep(0.42,0.52,h));
+        c = mix(c, mid, smoothstep(0.52,0.68,h));
+        c = mix(c, top, smoothstep(0.68,0.95,h));
+        gl_FragColor = vec4(c,1.0);
+      }`
+  }));
+scene.add(sky);
+
+const camera = new THREE.PerspectiveCamera(30, 4, 0.1, 500);
+camera.position.set(0, 0.6, 12.5);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x6b4a33, 1.1));
+const sun = new THREE.DirectionalLight(0xffd7a3, 2.4);
+sun.position.set(-6, 4, 8);
+scene.add(sun);
+
+// soft drifting clouds (flat sprites) for depth
+function cloud(x, y, z, s, op) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64,64,4,64,64,62);
+  gr.addColorStop(0,'rgba(255,240,220,1)'); gr.addColorStop(1,'rgba(255,240,220,0)');
+  g.fillStyle = gr; g.fillRect(0,0,128,128);
+  const m = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: op, depthWrite: false });
+  const sp = new THREE.Sprite(m); sp.position.set(x, y, z); sp.scale.set(s*2.4, s, 1); scene.add(sp); return sp;
+}
+const clouds = [
+  cloud(-12, -3.5, -14, 9, 0.35), cloud(4, -4.2, -18, 12, 0.3), cloud(16, -2.6, -10, 8, 0.4),
+  cloud(-2, 4.8, -22, 10, 0.18), cloud(14, 5.5, -26, 14, 0.14)
+];
+
+// formation container; the jets fly along +X
+const formation = new THREE.Group();
+scene.add(formation);
+
+// fast speed streaks streaming past the jets (they zip toward the tail)
+const STREAKS = 90;
+const sGeo = new THREE.BufferGeometry();
+const sPos = new Float32Array(STREAKS * 6);
+const sData = [];
+function resetStreak(s, anywhere) {
+  s.x = anywhere ? (Math.random() * 56 - 28) : 26 + Math.random() * 4;
+  s.y = Math.random() * 7 - 3.5;
+  s.z = Math.random() * 10 - 6;
+  s.len = 0.6 + Math.random() * 1.8;
+  s.v = 14 + Math.random() * 14;
+}
+for (let i = 0; i < STREAKS; i++) { const s = {}; resetStreak(s, true); sData.push(s); }
+sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+const sMat = new THREE.LineBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: 0.7 });
+scene.add(new THREE.LineSegments(sGeo, sMat));
+let lastT = 0;
+function updateStreaks(t) {
+  const dt = Math.min(0.05, t - lastT); lastT = t;
+  for (let i = 0; i < STREAKS; i++) {
+    const s = sData[i];
+    s.x -= s.v * dt;
+    if (s.x < -28) resetStreak(s, false);
+    sPos.set([s.x, s.y, s.z, s.x + s.len, s.y, s.z], i * 6);
+  }
+  sGeo.attributes.position.needsUpdate = true;
+}
+
+function orient(root) {
+  // Put the model in a standard pose: find its bounding box and align the thinnest axis to Y
+  // (height), the longest horizontal axis to X (flight direction).
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const axes = [['x', size.x], ['y', size.y], ['z', size.z]].sort((a, b) => a[1] - b[1]);
+  const thin = axes[0][0];
+  const holder = new THREE.Group();
+  holder.add(root);
+  // rotate so thin axis -> Y, and the long horizontal -> X
+  if (thin === 'x') root.rotation.z = Math.PI / 2;
+  else if (thin === 'z') root.rotation.x = -Math.PI / 2;
+  root.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(root), s2 = b2.getSize(new THREE.Vector3());
+  if (s2.z > s2.x) root.rotation.y += Math.PI / 2;   // long axis must lie along X
+  root.updateMatrixWorld(true);
+  const c = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
+  root.position.sub(c);
+  if (flip) root.rotation.y += Math.PI;
+  return holder;
+}
+
+// f22.glb sits next to this page in the repository
+const loader = new GLTFLoader();
+loader.load('f22.glb', gltf => {
+  const base = gltf.scene;
+  // scale so the jet is about 8 units long
+  const box = new THREE.Box3().setFromObject(base), size = box.getSize(new THREE.Vector3());
+  const scale = 8.0 / Math.max(size.x, size.y, size.z);
+  base.scale.setScalar(scale);
+  const wrapper = new THREE.Group(); wrapper.add(base);
+  wrapper.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } if (/wheel|gear/i.test(o.name)) o.visible = false; });   // wheels and gear hidden in flight
+  const holder = orient(wrapper);
+  scene.add(holder);
+
+  // lead jet
+  const lead = wrapper.clone(true);
+  const wing = wrapper.clone(true);
+  formation.add(lead, wing);
+  lead.position.set(0, 0.2, 0);
+  wing.position.set(-4.4, -1.4, -2.2);       // wingman behind and below
+  wing.scale.setScalar(0.9);
+  scene.remove(holder);
+  status.textContent = 'ready';
+}, undefined, err => { status.textContent = 'model failed: ' + err.message; });
+
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  const t = clock.getElapsedTime();
+  const L = 6, p = (t % L) / L * Math.PI * 2;   // one seamless cycle every 6 seconds
+  // flight: the formation sways in place and loops
+  formation.position.x = 4.5 + Math.sin(p) * 0.04;   // formation sits right of the title, fully in frame
+  formation.position.y = -0.1 + Math.sin(p * 2) * 0.06;   // tiny up-and-down bob   // flies a bit lower, above the subtitle line
+  formation.children.forEach((j, i) => {
+    j.rotation.z = 0;   // gentle roll
+  });
+  updateStreaks(t);
+  clouds.forEach((c, i) => { c.position.x = ((c.position.x + 0.006 * (i % 2 ? 1 : 1.6)) + 40) % 80 - 40; });
+  camera.position.x = 0;
+  camera.lookAt(0, 0, 0);
+  renderer.render(scene, camera);
+}
+function resize() {
+  renderer.setSize(PX_W, PX_H, false);   // low-res render, scaled up with nearest-neighbour = pixel art
+  camera.aspect = 4; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+frame();
+</script>
+</body>
+</html>
