@@ -6,6 +6,7 @@ const M4 = R.M4;
 const $ = id => document.getElementById(id);
 const canvas = $('gl'), hud = $('hud'), ctx = hud.getContext('2d');
 const DEBUG = /debug/.test(location.search);
+const ON_GH = /github\.io$/.test(location.hostname) || /^\/Stratovant\//i.test(location.pathname);   // GitHub Pages copy
 
 /* ---------------- settings ---------------- */
 const QUAL = {
@@ -3575,7 +3576,7 @@ function respawn(mode) {
   else if (world.drones.some(d => d.combat)) { world.drones = []; for (let i = 0; i < 4; i++) world.drones.push(new FM.Drone(jet.pos)); }
   if (window.__noReal && mode !== 'station' && !FLAT) msg(IS_ZRH() ? 'Elevation data could not be downloaded — using a built-in Swiss terrain model' : 'Real terrain could not be downloaded — using generated mountains', '#ffb04a');
   if (jet.d.heli) msg(mode === 'air' ? 'Air start — raise the collective (Shift) to about 62% to hold altitude' : (mode === 'carrier' ? 'On the carrier deck' : 'On the pad') + ' — raise the collective with Shift to about 62% to lift off, W/S A/D to move, Q/E to turn', '#9fd4ff');
-  else msg(mode === 'air' ? 'Air start — 4,000 m' : mode === 'carrier' ? 'On the catapult — go to full throttle (Shift) to launch' : 'On the runway — Shift for throttle, hold at 100% for afterburner', '#9fd4ff');
+  else msg(mode === 'air' ? 'Air start' : mode === 'carrier' ? 'On the catapult — go to full throttle (Shift) to launch' : 'On the runway — Shift for throttle, hold at 100% for afterburner', '#9fd4ff');
 }
 function start(mode) {
   if (typeof mode === 'string' && mode.startsWith('mission:')) { startMission(mode.slice(8)); return; }
@@ -3666,8 +3667,8 @@ async function boot() {
     R.init(canvas);
     resize();
     status.textContent = 'Loading F-22 model…';
-    let res = await fetch('/_blob/e12663d1f123407ced32e54bec520a1a').catch(() => null);
-    if (!res || !res.ok) res = await fetch('f22.glb');
+    let res = ON_GH ? await fetch('f22.glb').catch(() => null) : await fetch('/_blob/e12663d1f123407ced32e54bec520a1a').catch(() => null);
+    if (!res || !res.ok) res = await fetch(ON_GH ? '/_blob/e12663d1f123407ced32e54bec520a1a' : 'f22.glb');
     if (!res.ok) throw new Error('Could not load the F-22 model (' + res.status + ')');
     const total = +res.headers.get('content-length') || 14886344;
     const reader = res.body.getReader(); const chunks = []; let got = 0;
@@ -3696,30 +3697,30 @@ async function boot() {
     R.computeTerrainLight(sunDir(), DEBUG ? 256 : 1024);
     status.textContent = 'Planting forests…';
     try {
-      const fetchAny = async (urls) => { for (const u of urls) { try { const r = await fetch(u); if (r.ok) return r; } catch (e) { } } return null; };
+      const fetchAny = async (urls) => { if (ON_GH) urls = urls.slice().sort((a, b) => a.startsWith('/_blob') - b.startsWith('/_blob')); for (const u of urls) { try { const r = await fetch(u); if (r.ok) return r; } catch (e) { } } return null; };
       const [tr, am, cc, bb] = await Promise.all([Promise.resolve(null), fetchAny(ASSET.aim9), fetchAny(ASSET.concrete), fetchAny(ASSET.b2)]);
       if (bb) b2Model = await R.loadGLB(await bb.arrayBuffer(), null, false);
       const [sr, cr, fr] = await Promise.all([fetchAny(ASSET.su35), fetchAny(ASSET.cvn), fetchAny(ASSET.f35)]);
       if (fr) f35Model = await R.loadGLB(await fr.arrayBuffer(), null, false);
-      const st2 = await fetchAny(ASSET.sts); if (st2) stsModel = await R.loadGLB(await st2.arrayBuffer(), null, false);
+      const st2 = FLAT ? null : await fetchAny(ASSET.sts); if (st2) stsModel = await R.loadGLB(await st2.arrayBuffer(), null, false);
       const pp2 = await fetchAny(ASSET.props); if (pp2) propsModel = await R.loadGLB(await pp2.arrayBuffer(), null, false);
-      { const [a1, a2, a3, a4, a5] = await Promise.all([fetchAny(ASSET.iss), fetchAny(ASSET.astro), fetchAny(ASSET.uh60), fetchAny(ASSET.ddg), fetchAny(ASSET.wake)]);
+      { const [a1, a2, a3, a4, a5] = await Promise.all([FLAT ? null : fetchAny(ASSET.iss), fetchAny(ASSET.astro), fetchAny(ASSET.uh60), fetchAny(ASSET.ddg), fetchAny(ASSET.wake)]);
         if (a5) wakeModel = await R.loadGLB(await a5.arrayBuffer(), null, false);
-        const a6 = await fetchAny(ASSET.starship); if (a6) ssModel = await R.loadGLB(await a6.arrayBuffer(), null, false);
+        const a6 = FLAT ? null : await fetchAny(ASSET.starship); if (a6) ssModel = await R.loadGLB(await a6.arrayBuffer(), null, false);
         if (a1) issModel = await R.loadGLB(await a1.arrayBuffer(), null, false);
         if (a2) astroModel = await R.loadGLB(await a2.arrayBuffer(), null, false);
         if (a3) uhModel = await R.loadGLB(await a3.arrayBuffer(), null, false);
         if (a4) ddgModel = await R.loadGLB(await a4.arrayBuffer(), null, false); }
       if (IS_ZRH()) { const zz = await fetchAny(ASSET.zrh); if (zz) zrhModel = await R.loadGLB(await zz.arrayBuffer(), null, false); }
       const gm2 = await fetchAny(ASSET.gear); if (gm2) gearModel = await R.loadGLB(await gm2.arrayBuffer(), null, false);
-      const [p5, m2] = await Promise.all([fetchAny(ASSET.p51), fetchAny(ASSET.m2k)]);
+      const [p5, m2] = FLAT ? [null, null] : await Promise.all([fetchAny(ASSET.p51), fetchAny(ASSET.m2k)]);
       if (p5) p51Model = await R.loadGLB(await p5.arrayBuffer(), null, false);
       if (m2) m2kModel = await R.loadGLB(await m2.arrayBuffer(), null, false);
-      const [y2, a1] = await Promise.all([fetchAny(ASSET.yf23), fetchAny(ASSET.af1)]);
+      const [y2, a1] = FLAT ? [null, null] : await Promise.all([fetchAny(ASSET.yf23), fetchAny(ASSET.af1)]);
       if (y2) yfModel = await R.loadGLB(await y2.arrayBuffer(), null, false);
       if (a1) afModel = await R.loadGLB(await a1.arrayBuffer(), null, false);
-      for (const k of Object.keys(GEN)) { const r2 = await fetchAny(ASSET[k]); if (r2) GEN[k].m = await R.loadGLB(await r2.arrayBuffer(), null, false); }
-      const ds2 = await fetchAny(ASSET.ds); if (ds2) dsModel = await R.loadGLB(await ds2.arrayBuffer(), null, false);
+      for (const k of Object.keys(GEN)) { if (FLAT && !PLANE_ORDER.includes(k)) continue; const r2 = await fetchAny(ASSET[k]); if (r2) GEN[k].m = await R.loadGLB(await r2.arrayBuffer(), null, false); }
+      const ds2 = FLAT ? null : await fetchAny(ASSET.ds); if (ds2) dsModel = await R.loadGLB(await ds2.arrayBuffer(), null, false);
       if (sr) su35Model = await R.loadGLB(await sr.arrayBuffer(), null, false);
       if (cr) cvnModel = await R.loadGLB(await cr.arrayBuffer(), null, false);
       if (cc) R.setConcrete(await R.loadTexture(await cc.blob()));
