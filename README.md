@@ -31,3 +31,7 @@ Press **H** in the game for the full list. Mouse + keyboard, gamepad and HOTAS (
 ## Credits
 
 3D models are by their respective authors (see the credits in the in-game menu), used under their licences (CC-BY / CC-BY-NC-SA). Keep the attributions if you publish the project, and note that CC-BY-NC models must not be used commercially.
+
+## Live banner
+
+**▶ [Watch the live F-22 formation banner](https://nightrunner40k.github.io/Stratovant/banner.html)**
