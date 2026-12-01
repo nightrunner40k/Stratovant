@@ -159,7 +159,7 @@ addEventListener('keydown', e => {
     case 'KeyG': jet.gearCmd = jet.gearCmd > 0.5 ? 0 : 1; if (jet.onGround && jet.gearCmd === 0) { jet.gearCmd = 1; msg('Gear locked — weight on wheels', '#ffb04a'); } else msg(jet.gearCmd ? 'Gear down' : 'Gear up'); audio.click(); break;
     case 'KeyF': if (AST.on) { plantFlag(); break; } jet.flapCmd = jet.flapCmd >= 1 ? 0 : jet.flapCmd + 0.5; msg('Flaps ' + ['up', 'takeoff', 'landing'][jet.flapCmd * 2]); audio.click(); break;
     case 'KeyB': if (jet.alt > 100000) break; jet.airbrakeCmd = jet.airbrakeCmd ? 0 : 1; msg(jet.airbrakeCmd ? 'Speed brake out' : 'Speed brake in'); audio.click(); break;
-    case 'Space': if (AST.on) break; if (!jet.crashed) { if (jet.d.starship === 1) { if (!doStage()) msg(jet.onPad ? 'Light the engines first (Shift)' : 'Cannot stage now', '#ffb04a'); break; } if (isF22() && !F22C.arm) { msg('Master arm is SAFE — flip MASTER ARM on the left console', '#ffb04a'); break; } if (world.fireMissile()) { } } break;
+    case 'Space': if (AST.on || EJ) break; if (!jet.crashed) { if (jet.d.starship === 1) { if (!doStage()) msg(jet.onPad ? 'Light the engines first (Shift)' : 'Cannot stage now', '#ffb04a'); break; } if (isF22() && !F22C.arm) { msg('Master arm is SAFE — flip MASTER ARM on the left console', '#ffb04a'); break; } if (world.fireMissile()) { } } break;
     case 'Digit1': selectWeapon(0); break;
     case 'Digit2': selectWeapon(1); break;
     case 'Digit3': if (jet.d.weapons.length > 2) selectWeapon(2); break;
@@ -169,7 +169,8 @@ addEventListener('keydown', e => {
     case 'KeyL': if (AST.on) { AST.lampMan = !helmetLampOn(); msg('Helmet lights ' + (AST.lampMan ? 'on' : 'off')); audio.click(); break; } S.fcs = jet.mode = { normal: 'post', post: 'direct', direct: 'normal' }[jet.mode]; save(); syncUI(); msg('Flight control: ' + fcsName(jet.mode)); break;
     case 'KeyM': S.ctrl = (S.ctrl || 'kbm') === 'kbm' ? 'kb' : 'kbm'; S.mouseStick = S.ctrl === 'kbm'; msg('Controls: ' + CTRL_NAME[S.ctrl]); if (false) S.mouseStick = !S.mouseStick; save(); syncUI(); msg('Mouse joystick ' + (S.mouseStick ? 'on' : 'off')); if (!S.mouseStick && document.pointerLockElement) document.exitPointerLock(); break;
     case 'KeyH': helpOn = !helpOn; break;
-    case 'KeyR': if (jet.crashed) respawn(lastSpawn); break;
+    case 'KeyR': if (jet.crashed || EJ) respawn(lastSpawn); break;
+    case 'KeyU': if (!STA.docked) ejectPress(); break;
     case 'KeyK': evaToggle(); break;
     case 'Backspace': mstick = [0, 0]; break;
     case 'Digit0': jet.throttle = 0; break;
@@ -1839,6 +1840,7 @@ function camMount(mode) {
 }
 function updateCamera(dt) {
   if (AST.on && started) { evaCam(); return; }
+  if (EJ && started) { ejCam(); return; }
   if (!started && SHOW.on) { showroomCam(); return; }
   const eye = plane.eye;
   const mt = jet.crashed ? null : camMount(camMode);
@@ -1925,7 +1927,8 @@ function drawHUD(VP) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, Wc, Hc);
   if (!started) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (AST.on) { drawEvaHUD(VP); return; }
+  if (AST.on) { drawEvaHUD(VP); if (helpOn) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawHelp(Wc / DPR, Hc / DPR); } return; }
+  if (EJ) { const w = Wc / DPR, h = Hc / DPR; drawEjectHUD(w, h); ctx.textAlign = 'center'; ctx.font = '600 16px "Barlow Condensed", sans-serif'; msgs.forEach((m, i) => { ctx.fillStyle = m.c; ctx.globalAlpha = clamp(m.a, 0, 1); ctx.fillText(m.t, w / 2, 40 + i * 21); }); ctx.globalAlpha = 1; if (helpOn) drawHelp(w, h); return; }
   if (camMode === 'intro' && war && war.intro != null) {
     const w = Wc / DPR, h = Hc / DPR, t = war.intro, bar = h * 0.11;
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, bar); ctx.fillRect(0, h - bar, w, bar);
@@ -2246,14 +2249,17 @@ const CONTROLS = [
   ['Shift / Z', 'Throttle up / down — hold Shift at 100% to light the afterburner'], ['9 / 0', 'Full afterburner / idle'],
   ['Mouse', 'Virtual stick (click to capture it) · M switches mouse stick on/off'], ['Backspace', 'Centre the mouse stick'],
   ['G · F · B', 'Gear · flaps (up / take-off / landing) · speed brake'], ['N (hold)', 'Wheel brakes'],
-  ['L', 'Flight-control mode (normal / post-stall / direct)'], ['X · I', 'Automatic engine start-up · cockpit cursor for clicking switches (F-22: ground starts are cold and dark)'],
+  ['L', 'Flight-control mode (normal / post-stall / direct)'], ['X · I', 'Automatic engine start-up · cockpit cursor for clicking switches (F-22 / F-35 ground starts are cold and dark)'],
+  ['U  (press twice)', 'EJECT — canopy off, seat rocket, parachute'],
   ['Weapons', ''],
   ['Left mouse · Left Ctrl', 'Gun'], ['Space', 'Fire missile'], ['1 / 2 / 3 · Tab', 'Select weapon'], ['T', 'Radar lock (cycles targets)'], ['J', 'Flares'],
   ['Radio', ''],
   ['Y', 'Call the tower (request landing)'], ['5 · 6 · 7 · 8', 'Wingmen: attack my target · cover me · form up · engage at will'],
   ['View', ''],
   ['V / Shift+V', 'Next / previous camera (chase, cockpit, wings, tail, belly, nose, fly-by)'], ['Right mouse drag · C + mouse', 'Look around'], ['Mouse wheel', 'Zoom'],
-  ['H · Esc · R', 'This help · menu · respawn after a crash'],
+  ['H · Esc · R', 'This help · menu · respawn after a crash or ejection'],
+  ['Parachute', ''],
+  ['A / D · W', 'Steer left / right · drive forward'], ['V · right mouse drag', 'Helmet / outside view · look around (look up at the canopy)'], ['R', 'Respawn'],
   ['On foot', ''],
   ['K', 'Climb out / board again (when stopped)'], ['W / S · A / D · Q / E', 'Walk · turn · side-step'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
   ['Gamepad', ''],
@@ -2899,6 +2905,7 @@ function frame(now) {
     readInput(dt);
     if (LAP) lapStep(dt);
     boosterStep(dt); rdStep(dt); strandStep(dt); stormStep(dt);
+    if (EJ) { ejStep(dt); if (!jet.crashed) jet.throttle = EJ.thr; inp.pitch = 0; inp.roll = 0; inp.yaw = 0; inp.gun = false; }   // nobody is flying the jet any more
     if (AST.on) { inp.pitch = 0; inp.roll = 0; inp.yaw = 0; inp.gun = false; evaStep(dt); }
     world.infFuel = S.infFuel; world.infAmmo = S.infAmmo;
     acc += dt;
@@ -2987,10 +2994,12 @@ function renderFrame(dt) {
     else if (plane.key === 'b2') { const gd = jet.gear; jets.push({ M: jMp(jet.q, jet.pos), model: b2Model, shadow: true, partM: n => n.name.startsWith('gear') ? M4.mul(M4.trans([0, (1 - gd) * 2.6, 0]), n.base) : n.base, hide: n => (n.startsWith('gear') && gd < 0.04) || (n.startsWith('doorsOpen') && gd < 0.02) || (n.startsWith('doorsClosed') && gd >= 0.02) }); }
     else jets.push({ M: jMp(jet.q, jet.pos), partM: partsFor(st), shadow: true, hide: camMode === 'cockpit' && !AST.on ? (n => HIDE.has(n)) : (n => HIDE.has(n) || n === 'dials' || n === 'steeringwheel') });
   }
-  if (!jet.crashed && jets.length > i0) { lastPlayerEnt = jets[jets.length - 1]; const dc = dmgClip(); if (dc) lastPlayerEnt.clip = dc; }
+  if (!jet.crashed && jets.length > i0) { lastPlayerEnt = jets[jets.length - 1]; const dc = dmgClip(); if (dc) lastPlayerEnt.clip = dc;
+    if (EJ && EJ.phase !== 'canopy' || EJ && EJ.t > 0.02) { const h0 = lastPlayerEnt.hide, cn = CANOPY_NODES[EJ.plane] || []; lastPlayerEnt.hide = n => cn.includes(n) || (h0 ? h0(n) : false); } }   // canopy gone after ejection
   debrisEntries(rel, jets);
   if (typeof cockpitEntries === 'function' && !AST.on) cockpitEntries(jMp, jets);
   evaEntry(rel, jets);
+  ejEntries(rel, jets);
   const dState = { e: 0, a: 0, r: 0, tvc: 0, flap: 0, ab: 0, gear: 0, gearDoor: 0, bayMain: 0, baySide: [0, 0], gunDoor: 0, gunRot: 0, wheel: [0, 0, 0], stick: [0, 0] };
   const dParts = partsFor(dState);
   for (const d of world.drones) {
@@ -3041,7 +3050,7 @@ function renderFrame(dt) {
       pm(qFromCols(rt, up, bk), d, 'mars');
     }
   }
-  if (astroModel && !AST.on && !jet.crashed && camMode !== 'cockpit' && plane.eye && plane.key !== 'roadster' && started) {
+  if (astroModel && !AST.on && !EJ && !jet.crashed && camMode !== 'cockpit' && plane.eye && plane.key !== 'roadster' && started) {
     const big = ['af1', 'b2', 'shuttle', 'starship', 'uh60', 'darkstar'].includes(plane.key), s = big ? 0.95 : 0.84, e = plane.eye;
     const M = M4.mul(jMp(jet.q, jet.pos), M4.mul(M4.trans([e[0], e[1] - 1.6 * s, e[2] + 0.06]), M4.scale([s, s, s])));
     jets.push({ M, model: astroModel, shadow: false, partM: astroPartM(PILOT), clip: [[big ? -0.48 : -0.34, 0.32, -0.95], [big ? 0.48 : 0.34, 1.84, 0.42]] });
@@ -3552,6 +3561,7 @@ function warStep(dt) {
   if (red === 0) { if (war.pending == null) { war.pending = war.wave ? 7 : 3; if (war.wave) msg('Wave ' + war.wave + ' cleared!', '#9fe0a0'); } war.pending -= dt; if (war.pending <= 0) { war.pending = null; spawnWave(); } }
 }
 function respawn(mode) {
+  EJ = null;
   AST.on = false; LAP = null; BST = null; AUTODOCK = false; STRAND = null;
   if (PARK || plane.key === 'roadster') { PARK = null; RD.flown = false; plane = PLANES[S.plane] || PLANES.f22; }
   if (jet.d !== plane.data) { world.setPlane(plane.data); jet = world.player; jet.mode = S.fcs; }
@@ -3749,7 +3759,7 @@ async function boot() {
     $('siteName') && ($('siteName').textContent = GEO0.name);
     if ($('terrainInfo')) { $('terrainInfo').textContent = GEO0.name + ' · terrain: ' + window.__terrainInfo; $('terrainInfo').style.color = window.__noReal ? '#ffb04a' : '#9fe0a0'; }
     if (S.pending) { const pm = S.pending; delete S.pending; save(); setTimeout(() => start(pm), 50); }
-    window.__game = { get sunW() { return lastSunW; }, get zrh() { return [!!zrhModel, ZRH_PL && ZRH_PL.slice(3,5).map(l=>[l.pre,l.p.map(v=>v|0), FM.ground(l.p[0],l.p[2])|0]), zrhModel && zrhModel.nodes.length, camPos.map(v=>v|0)]; }, startMission, get MISSION() { return MISSION; }, ATC, activeEnd, atcRequest, DEBRIS, nukeDetonate, nukes, get war() { return war; }, get BODIES() { return BODIES; }, get MOONF() { return MOONF; }, get CARRIER() { return CARRIER; }, switchPlane(k) { setPlane(k); respawn('runway'); }, STORM, get autoNav() { return autoNav; }, PLANES, ESCORTS, cvLocal, get MARSF() { return MARSF; }, get AST() { return AST; }, get propsModel() { return propsModel; }, get b2Model() { return !!b2Model; }, STA, warSpawn: () => spawnWave(), space: { get MOON_W() { return MOON_W; }, sunDir, quatFromDir, get moonRel() { return lastMoonRel; }, get onMoon() { return onMoon; }, get sb() { return [superBoost, superHold, spaceBoost]; }, toOrb, toFlat, MOON_R }, landAtJS, geoOf, world, get jet() { return jet; }, S, setZoom: z => zoom = z, ter: () => ({ TER, forestMask, treeInst }), explosion, get camMode() { return camMode; }, set camMode(v) { camMode = v; }, start, keys, inp, look, setTime: t => time = t, R };
+    window.__game = { get EJ() { return EJ; }, get sunW() { return lastSunW; }, get zrh() { return [!!zrhModel, ZRH_PL && ZRH_PL.slice(3,5).map(l=>[l.pre,l.p.map(v=>v|0), FM.ground(l.p[0],l.p[2])|0]), zrhModel && zrhModel.nodes.length, camPos.map(v=>v|0)]; }, startMission, get MISSION() { return MISSION; }, ATC, activeEnd, atcRequest, DEBRIS, nukeDetonate, nukes, get war() { return war; }, get BODIES() { return BODIES; }, get MOONF() { return MOONF; }, get CARRIER() { return CARRIER; }, switchPlane(k) { setPlane(k); respawn('runway'); }, STORM, get autoNav() { return autoNav; }, PLANES, ESCORTS, cvLocal, get MARSF() { return MARSF; }, get AST() { return AST; }, get propsModel() { return propsModel; }, get b2Model() { return !!b2Model; }, STA, warSpawn: () => spawnWave(), space: { get MOON_W() { return MOON_W; }, sunDir, quatFromDir, get moonRel() { return lastMoonRel; }, get onMoon() { return onMoon; }, get sb() { return [superBoost, superHold, spaceBoost]; }, toOrb, toFlat, MOON_R }, landAtJS, geoOf, world, get jet() { return jet; }, S, setZoom: z => zoom = z, ter: () => ({ TER, forestMask, treeInst }), explosion, get camMode() { return camMode; }, set camMode(v) { camMode = v; }, start, keys, inp, look, setTime: t => time = t, R };
   } catch (e) {
     console.error(e);
     status.textContent = 'Error: ' + e.message; status.style.color = '#ff8a7a';
@@ -4371,6 +4381,218 @@ addEventListener('keydown', e => {
   if (!started || paused || e.repeat) return;
   if (e.code === 'KeyI' && isF22()) { F22C.cursor = !F22C.cursor; if (F22C.cursor) { try { document.exitPointerLock && document.exitPointerLock(); } catch (err) { } } msg(F22C.cursor ? 'Cockpit cursor on — click switches (I to fly with the mouse again)' : 'Cockpit cursor off', '#9fd4ff'); }
 });
+
+/* ================= EJECTION SEAT =================
+   U twice: the canopy is blown off, the seat's rocket fires the pilot clear of the jet, the parachute opens (above 4,500 m a
+   drogue stabilises the free fall first), you steer it down (A/D turn, W drives forward) and land on foot; in the sea you float. */
+let EJ = null, ejArmT = 0, seatModel = null, chuteModel = null;
+const CANOPY_NODES = { f22: ['door_dside_f', 'window_lf'], f35: ['canopy_1'], b2: ['canopy_B-2-canopy_1'] };
+function ejBuildModels() {
+  if (seatModel) return;
+  // ---- seat (ACES II style), metres in the pilot's frame: origin under the feet, -Z forward ----
+  const parts = {};
+  const P = (col) => (parts[col] = parts[col] || { pos: [], nrm: [], idx: [], color: col.split(',').map(Number) });
+  const box = (col, cx, cy, cz, sx, sy, sz) => {
+    const p = P(col), F = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+    for (const [n, u, v] of F) {
+      const b = p.pos.length / 3, h = [sx / 2, sy / 2, sz / 2], c = [cx + n[0] * h[0], cy + n[1] * h[1], cz + n[2] * h[2]];
+      for (const [a, bb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { p.pos.push(c[0] + (u[0] * h[0] * a + v[0] * h[0] * bb), c[1] + (u[1] * h[1] * a + v[1] * h[1] * bb), c[2] + (u[2] * h[2] * a + v[2] * h[2] * bb)); p.nrm.push(...n); }
+      p.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+  };
+  const tube = (col, a, b, r) => {   // thin 4-sided strut between two points
+    const p = P(col), d = norm(sub(b, a)), t1 = norm(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), t2 = cross(d, t1), base = p.pos.length / 3;
+    for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2, o = add(scl(t1, Math.cos(an) * r), scl(t2, Math.sin(an) * r)); p.pos.push(...add(a, o), ...add(b, o)); const n = norm(o); p.nrm.push(...n, ...n); }
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, A = base + i * 2, B = base + j * 2; p.idx.push(A, B, A + 1, B, B + 1, A + 1); }
+  };
+  const G = '0.16,0.17,0.16,1', D = '0.08,0.08,0.085,1', Y = '0.92,0.72,0.08,1', K = '0.05,0.05,0.05,1', M = '0.45,0.46,0.47,1';
+  box(G, 0, 0.50, 0.0, 0.46, 0.12, 0.48);          // seat bucket / survival kit
+  box(D, 0, 0.58, 0.02, 0.42, 0.05, 0.42);         // cushion
+  box(G, 0, 0.98, 0.25, 0.48, 0.86, 0.12);         // back
+  box(D, 0, 0.98, 0.19, 0.40, 0.76, 0.04);         // back pad
+  box(G, 0, 1.52, 0.24, 0.30, 0.26, 0.16);         // headrest / parachute container
+  box(M, -0.25, 0.95, 0.22, 0.04, 0.98, 0.10); box(M, 0.25, 0.95, 0.22, 0.04, 0.98, 0.10);   // side rails
+  box(K, 0, 0.47, 0.34, 0.16, 0.20, 0.10);         // rocket catapult
+  for (let i = 0; i < 4; i++) box(i % 2 ? K : Y, 0, 0.42 - i * 0.025, -0.28, 0.22, 0.025, 0.035);   // yellow-and-black ejection handle
+  box(Y, -0.18, 0.40, -0.26, 0.03, 0.12, 0.03); box(Y, 0.18, 0.40, -0.26, 0.03, 0.12, 0.03);
+  seatModel = R.makeMesh(Object.values(parts));
+  // ---- parachute: 24-gore round canopy (alternating orange and white) on suspension lines; origin where the risers meet ----
+  const gores = 24, rings = 9, Rd = 3.7, ys = 5.6, Hd = 2.5, amax = 80 * D2R, ca = Math.cos(amax);
+  const orange = { pos: [], nrm: [], idx: [], color: [0.95, 0.38, 0.08, 1] }, white = { pos: [], nrm: [], idx: [], color: [0.92, 0.91, 0.87, 1] };
+  for (let gI = 0; gI < gores; gI++) {
+    const p = gI % 2 ? white : orange, b = p.pos.length / 3, sub3 = 3;
+    for (let i = 0; i <= rings; i++) {
+      const a = 0.06 + (amax - 0.06) * i / rings, r0 = Rd * Math.sin(a), y = ys + Hd * (Math.cos(a) - ca) / (1 - ca);
+      for (let s = 0; s <= sub3; s++) {
+        const f = s / sub3, ph = (gI + f) / gores * Math.PI * 2, bulge = 1 + 0.05 * Math.sin(Math.PI * f) * Math.sin(a);
+        const x = Math.cos(ph) * r0 * bulge, z = Math.sin(ph) * r0 * bulge;
+        p.pos.push(x, y, z); const n = norm([Math.cos(ph) * Math.sin(a), Math.cos(a) * 1.4, Math.sin(ph) * Math.sin(a)]); p.nrm.push(...n);
+      }
+    }
+    for (let i = 0; i < rings; i++) for (let s = 0; s < sub3; s++) { const A = b + i * (sub3 + 1) + s, B = A + sub3 + 1; p.idx.push(A, B, A + 1, A + 1, B, B + 1); }
+  }
+  const lines = { pos: [], nrm: [], idx: [], color: [0.82, 0.8, 0.74, 1] };
+  parts['l'] = lines;
+  for (let gI = 0; gI < gores; gI++) { const ph = gI / gores * Math.PI * 2, r0 = Rd * Math.sin(amax); const sk = [Math.cos(ph) * r0, ys, Math.sin(ph) * r0], base = [Math.cos(ph) * 0.22, 0.05, Math.sin(ph) * 0.12];
+    tube('0.82,0.8,0.74,1', base, sk, 0.008); }
+  tube('0.3,0.3,0.28,1', [-0.2, 0.05, 0], [-0.22, -0.05, 0.02], 0.02); tube('0.3,0.3,0.28,1', [0.2, 0.05, 0], [0.22, -0.05, 0.02], 0.02);
+  const lineParts = Object.keys(parts).filter(k => k.startsWith('0.82') || k.startsWith('0.3,')).map(k => parts[k]);
+  chuteModel = R.makeMesh([orange, white].concat(lineParts));
+}
+const EJ_SEATED = { hipL: 1.45, hipR: 1.45, kneeL: -1.4, kneeR: -1.4, shL: 0.35, shR: 0.35, abL: 0.1, abR: 0.1, elL: 0.9, elR: 0.9, lean: -0.05, dy: 0 };
+const EJ_HANG = { hipL: 0.25, hipR: 0.15, kneeL: -0.35, kneeR: -0.25, shL: 2.75, shR: 2.75, abL: 0.25, abR: 0.25, elL: 0.35, elR: 0.35, lean: 0.05, dy: 0 };
+const EJ_FALL = { hipL: 0.6, hipR: 0.6, kneeL: -1.0, kneeR: -1.0, shL: 1.2, shR: 1.2, abL: 1.0, abR: 1.0, elL: 0.6, elR: 0.6, lean: 0.3, dy: 0 };
+function ejectPress() {
+  if (!started || paused || AST.on || EJ || jet.crashed || !CANOPY_NODES[plane.key]) return;
+  if (time - ejArmT > 1.5) { ejArmT = time; msg('EJECT? Press U again to pull the handle', '#ff6a55'); audio.beep(900, 0.12, 0.03); return; }
+  eject();
+}
+function eject() {
+  ejBuildModels();
+  const big = plane.key === 'b2', s = big ? 0.95 : 0.84, e = plane.eye, up = qrot(jet.q, [0, 1, 0]);
+  EJ = { phase: 'canopy', t: 0, s, q: jet.q.slice(), pos: jet.worldPoint([e[0], e[1] - 1.6 * s, e[2] + 0.06]), vel: jet.vel.slice(), thr: jet.throttle, inflate: 0, yaw: eulerOf(jet.q).hdg, swing: 0, swingV: 0,
+    can: { pos: jet.pos.slice(), q: jet.q.slice(), vel: add(jet.vel, scl(up, 14)), w: 2.6 + Math.random(), axis: qrot(jet.q, [1, 0, 0]) }, seat: null, plane: plane.key, model: plane.key === 'f22' ? null : plane.key === 'f35' ? f35Model : b2Model };
+  audio.burst(0.6, 900, 120, 0.5); spawn({ p: jet.worldPoint([e[0], e[1] + 0.3, e[2]]), s: 2.5, g: 8, life: 0.4, k: 0, c: [0.75, 0.73, 0.7, 0.7] });
+  msg('Canopy jettisoned', '#ffb04a');
+  if (camMode !== 'cockpit') { zoom = 1; }
+}
+function ejDrag(v, k) { const sp = len(v); return scl(v, -k * sp); }
+function ejStep(dt) {
+  if (!EJ) return;
+  const E = EJ, g = [0, -9.81, 0], wind = windAt(E.pos), k = c => keys[c] ? 1 : 0;
+  E.t += dt;
+  // flying canopy: thrown up and back, tumbling, falls to the ground
+  if (E.can) { const c = E.can; c.vel = add(c.vel, scl(add(g, ejDrag(sub(c.vel, wind), 0.012)), dt)); c.pos = add(c.pos, scl(c.vel, dt)); c.q = qnorm(qmul(qaxis(c.axis, -c.w * dt), c.q));
+    const gh = Math.max(FM.ground(c.pos[0], c.pos[2]), 0); if (c.pos[1] < gh + 0.3) { c.pos[1] = gh + 0.3; c.vel = [0, 0, 0]; c.w = 0; } }
+  // separated seat falls away on its own
+  if (E.seat) { const st = E.seat; if (!st.down) { st.vel = add(st.vel, scl(add(g, ejDrag(sub(st.vel, wind), 0.006)), dt)); st.pos = add(st.pos, scl(st.vel, dt)); st.q = qnorm(qmul(qaxis(st.axis, st.w * dt), st.q));
+    const gh = Math.max(FM.ground(st.pos[0], st.pos[2]), 0); if (st.pos[1] < gh) { st.pos[1] = gh; st.down = true; } } }
+  if (E.phase === 'canopy') { E.pos = jet.worldPoint([plane.eye[0], plane.eye[1] - 1.6 * E.s, plane.eye[2] + 0.06]); E.vel = jet.vel.slice(); E.q = jet.q.slice(); if (E.t > 0.3) { E.phase = 'seat'; E.t = 0; audio.boom(0.55); msg('EJECT · EJECT · EJECT', '#ff6a55'); } return; }
+  const up = [0, 1, 0], alt = E.pos[1], sig = atm(Math.max(0, alt)).sigma;
+  if (E.phase === 'seat') {   // catapult + rocket: ~14 g along the seat's spine for 0.4 s, then windblast drag
+    const spine = qrot(E.q, [0, 1, 0]);
+    let a = add(g, ejDrag(sub(E.vel, wind), 0.0027 * sig));
+    if (E.t < 0.42) { a = add(a, add(scl(spine, 135), scl(qrot(E.q, [0, 0, 1]), 8))); for (let i = 0; i < 3; i++) spawn({ p: add(E.pos, add(scl(spine, 0.3), qrot(E.q, [0, 0, 0.35]))), v: add(E.vel, add(scl(spine, -60 - Math.random() * 30), [Math.random() * 6 - 3, 0, Math.random() * 6 - 3])), s: 0.5, g: 2.2, life: 0.18 + Math.random() * 0.12, k: 1, c: [1, 0.7, 0.35, 1] });
+      spawn({ p: E.pos.slice(), v: add(E.vel, scl(spine, -30)), s: 1.2, g: 5, life: 2.5, k: 0, c: [0.8, 0.78, 0.75, 0.55] }); }
+    E.vel = add(E.vel, scl(a, dt)); E.pos = add(E.pos, scl(E.vel, dt));
+    E.q = qnorm(qmul(qaxis(qrot(E.q, [1, 0, 0]), 0.5 * dt), E.q));   // the seat pitches back a little as it stabilises
+    const spd = len(sub(E.vel, wind));
+    if (E.t > 1.6 && alt > 4500) { E.phase = 'free'; E.t = 0; ejSeparate(); msg('Above 4,500 m — drogue out, free fall until the main parachute opens', '#9fd4ff'); }
+    else if (E.t > 1.8 && spd < 150) { ejSeparate(); ejChute(); }
+  } else if (E.phase === 'free') {   // stabilised free fall under the drogue
+    E.vel = add(E.vel, scl(add(g, ejDrag(sub(E.vel, wind), 0.0034 * sig)), dt)); E.pos = add(E.pos, scl(E.vel, dt));
+    if (alt < 4500) ejChute();
+  } else if (E.phase === 'chute') {   // round canopy: ~6.5 m/s descent at sea level, drifts with the wind, A/D turn, W drives forward
+    E.inflate = Math.min(1, E.inflate + dt / 1.6);
+    E.yaw += (k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')) * dt * 0.55;
+    const f = [Math.sin(E.yaw), 0, -Math.cos(E.yaw)], drive = k('KeyW') || k('ArrowUp') ? 3.2 : 1.0;
+    const tgt = add(add(wind, scl(f, drive)), [0, -6.5 / Math.sqrt(sig), 0]);
+    const rate = 0.5 + 3.2 * E.inflate * E.inflate;
+    E.vel = add(E.vel, scl(sub(tgt, E.vel), 1 - Math.exp(-rate * dt)));
+    E.pos = add(E.pos, scl(E.vel, dt));
+    E.swingV += (-E.swing * 2.6 - E.swingV * 0.6 + (k('KeyA') - k('KeyD')) * 0.4) * dt; E.swing += E.swingV * dt;   // pendulum under the canopy
+    const gl = FM.ground(E.pos[0], E.pos[2]), water = gl < 0, gh = Math.max(gl, 0);
+    if (E.pos[1] <= gh) { E.pos[1] = gh; ejLand(water); }
+  } else if (E.phase === 'landed' || E.phase === 'water') {
+    E.inflate = Math.max(0, E.inflate - dt / 2.5); E.lay = Math.min(1, (E.lay || 0) + dt / 2.5);
+    if (E.phase === 'water') { E.pos[1] = Math.sin(time * 1.3) * 0.25 - 0.9; }
+    else if (!AST.on && E.t > 1.2 && !E.walked) { E.walked = true; ejToFoot(); }
+  }
+}
+function ejSeparate() {
+  const E = EJ; E.seat = { pos: E.pos.slice(), q: E.q.slice(), vel: add(E.vel, [0, -2, 0]), axis: qrot(E.q, [1, 0, 0]), w: 1.5 };
+}
+function ejChute() {
+  const E = EJ; E.phase = 'chute'; E.t = 0; E.inflate = 0.05; E.yaw = Math.atan2(E.vel[0], -E.vel[2]) || E.yaw;
+  audio.burst(0.35, 400, 80, 1.2); msg('Parachute open — A/D steer · W drive forward · V camera', '#9fe0a0');
+}
+function ejLand(water) {
+  const E = EJ; E.phase = water ? 'water' : 'landed'; E.t = 0; E.vel = [0, 0, 0]; E.landYaw = E.yaw;
+  audio.burst(0.3, 300, 60, 0.6);
+  msg(water ? 'Splashdown — you are in the sea. R to respawn' : 'Touchdown! Parachute landing fall. R to respawn', water ? '#9fd4ff' : '#9fe0a0');
+}
+function ejToFoot() {   // walk away from the landing as the astronaut-style on-foot character
+  const E = EJ;
+  AST.on = true; AST.mode = 'surface'; AST.body = null; AST.o2 = 1; AST.walk = 0; AST.vel = [0, 0, 0]; AST.yaw = 0; AST.grounded = true;
+  AST.fwd0 = [Math.sin(E.yaw), 0, -Math.cos(E.yaw)]; AST.pos = [E.pos[0], FM.ground(E.pos[0], E.pos[2]), E.pos[2]];
+  msg('On the ground — W/A/S/D walk · Shift run · R to respawn', '#9fe0a0');
+}
+// orientation of the pilot: in the seat it follows the seat; under the canopy it hangs upright, facing the drive direction, swinging
+function ejPilotQ() {
+  const E = EJ;
+  if (E.phase === 'canopy' || E.phase === 'seat') return E.q;
+  const f = [Math.sin(E.yaw), 0, -Math.cos(E.yaw)], r = [Math.cos(E.yaw), 0, Math.sin(E.yaw)];
+  let q = qFromCols(r, [0, 1, 0], scl(f, -1));
+  if (E.phase === 'free') q = qmul(qaxis(r, -1.2), q);   // belly to earth
+  else q = qmul(qaxis(f, E.swing * 0.35), qmul(qaxis(r, Math.sin(time * 0.9) * 0.04), q));
+  return q;
+}
+function ejEntries(rel, jets) {
+  if (!EJ || !astroModel) return;
+  const E = EJ;
+  if (E.can) jets.push({ M: M4.mul(M4.fromQT(E.can.q, rel(E.can.pos)), M4.trans(scl(jet.d.cg, -1))), model: E.model || undefined, shadow: true, hide: n => !CANOPY_NODES[E.plane].includes(n) });
+  if (E.seat) jets.push({ M: M4.mul(M4.fromQT(E.seat.q, rel(E.seat.pos)), M4.scale([1, 1, 1])), model: seatModel, shadow: true });
+  if (AST.on) { ejChuteOnGround(rel, jets); return; }
+  const q = ejPilotQ(), s = E.s;
+  const firstP = camMode === 'cockpit';
+  if (E.phase === 'canopy' || E.phase === 'seat') {
+    jets.push({ M: M4.fromQT(q, rel(E.pos)), model: seatModel, shadow: true });
+    if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: astroModel, shadow: true, partM: astroPartM(EJ_SEATED) });
+    return;
+  }
+  const pose = E.phase === 'free' ? EJ_FALL : E.phase === 'chute' ? EJ_HANG : E.phase === 'water' ? EJ_HANG : SEATED;
+  if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: astroModel, shadow: true, partM: astroPartM(pose) });
+  if (E.phase === 'free') {   // small drogue streaming above
+    const dq = qFromCols([1, 0, 0], [0, 1, 0], [0, 0, 1]);
+    jets.push({ M: M4.mul(M4.fromQT(dq, rel(add(E.pos, [0, 3.2, 0]))), M4.scale([0.18, 0.3, 0.18])), model: chuteModel, shadow: false });
+  } else ejChuteOnGround(rel, jets);
+}
+function ejChuteOnGround(rel, jets) {   // inflating, flying, and finally collapsing canopy
+  const E = EJ; if (E.phase !== 'chute' && E.phase !== 'landed' && E.phase !== 'water') return;
+  const inf = E.inflate, wob = Math.sin(time * 1.7) * 0.02 * inf;
+  let sx = 0.08 + 0.92 * Math.pow(inf, 0.7) * (1 + wob), sy = 1.6 - 0.6 * Math.min(1, inf * 1.3);
+  const conf = add(E.pos, [0, 1.45 * E.s, 0]);
+  let q = ejPilotQ();
+  if (E.phase === 'chute') q = qmul(qaxis(qrot(q, [0, 0, 1]), -E.swing * 0.12), q);
+  if (E.phase !== 'chute') {   // collapses and lies down downwind
+    const lay = E.lay || 0, wd = windAt(E.pos), dir = len([wd[0], 0, wd[2]]) > 0.3 ? norm([wd[0], 0, wd[2]]) : [Math.sin(E.yaw), 0, -Math.cos(E.yaw)];
+    const ax = norm(cross([0, 1, 0], dir));
+    q = qmul(qaxis(ax, lay * 1.45), qFromCols([1, 0, 0], [0, 1, 0], [0, 0, 1]));
+    sx = Math.max(sx, 0.35 + 0.4 * (1 - lay)); sy = 1 - 0.85 * lay;
+    jets.push({ M: M4.mul(M4.fromQT(q, rel(add([E.pos[0], Math.max(FM.ground(E.pos[0], E.pos[2]), 0) + (E.phase === 'water' ? -0.6 : 0.05), E.pos[2]], scl(dir, 1.0)))), M4.scale([sx, sy, sx])), model: chuteModel, shadow: true });
+    return;
+  }
+  jets.push({ M: M4.mul(M4.fromQT(q, rel(conf)), M4.scale([sx, sy, sx])), model: chuteModel, shadow: true });
+}
+function ejCam() {
+  const E = EJ, up = [0, 1, 0];
+  const base = E.phase === 'canopy' || E.phase === 'seat' ? E.pos : E.pos;
+  const ly = look.yaw || 0, lp = look.pitch || 0, h = E.phase === 'canopy' || E.phase === 'seat' ? eulerOf(E.q).hdg : E.yaw;
+  const f = [Math.sin(h), 0, -Math.cos(h)], r = [Math.cos(h), 0, Math.sin(h)];
+  const f2 = norm(add(scl(f, Math.cos(ly)), scl(r, -Math.sin(ly))));
+  const dir = norm(add(scl(f2, Math.cos(lp)), scl(up, Math.sin(lp))));
+  if (camMode === 'cockpit') {   // helmet view: look up (right-drag) to see the canopy above you
+    camPos = E.phase === 'canopy' || E.phase === 'seat' ? add(E.pos, qrot(E.q, [0, 1.6 * E.s, -0.05])) : add(base, [0, 1.6 * E.s, 0]);
+    camQ = evaLookQ(dir, up);
+  } else {
+    const zd = clamp(zoom, 0.25, 6), dist = (E.phase === 'chute' ? 14 : 9) * zd;
+    camPos = sub(add(base, [0, 2.5 + (E.phase === 'chute' ? 2.5 : 0), 0]), scl(dir, dist));
+    const gh = Math.max(FM.ground(camPos[0], camPos[2]), 0) + 1; if (camPos[1] < gh) camPos[1] = gh;
+    camQ = evaLookQ(norm(sub(add(base, [0, E.phase === 'chute' ? 2.5 : 1.0, 0]), camPos)), up);
+  }
+}
+function drawEjectHUD(w, h) {
+  const E = EJ, agl = E.pos[1] - Math.max(FM.ground(E.pos[0], E.pos[2]), 0);
+  ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(10,14,18,0.6)'; ctx.fillRect(16, h - 150, 300, 134);
+  ctx.fillStyle = '#ffd27a'; ctx.font = '700 18px "Barlow Condensed", sans-serif';
+  ctx.fillText({ canopy: 'CANOPY JETTISON', seat: 'SEAT ROCKET', free: 'FREE FALL · DROGUE', chute: 'UNDER CANOPY', landed: 'ON THE GROUND', water: 'IN THE WATER' }[E.phase], 30, h - 124);
+  ctx.fillStyle = '#e8f0ec'; ctx.font = '600 16px "Barlow Condensed", sans-serif';
+  ctx.fillText('Height ' + Math.round(agl) + ' m   ·   descent ' + Math.max(0, -E.vel[1]).toFixed(1) + ' m/s', 30, h - 98);
+  ctx.fillText('Speed ' + Math.round(len(E.vel) * 3.6) + ' km/h', 30, h - 76);
+  ctx.fillStyle = '#9fb4c4'; ctx.font = '500 14px "Barlow Condensed", sans-serif';
+  ctx.fillText(E.phase === 'chute' ? 'A/D steer · W drive forward · V camera · right-drag look' : 'V camera · right-drag look · R respawn', 30, h - 52);
+  ctx.fillText(jet.crashed ? 'Your ' + (PLANES[E.plane] ? PLANES[E.plane].label : 'jet') + ' crashed' : 'Your jet is flying on without you', 30, h - 30);
+}
 
 /* ================= CAMPAIGN =================
    Seven missions. Each: aircraft, site, start, time of day, weather, a briefing, ordered objectives and failure checks.

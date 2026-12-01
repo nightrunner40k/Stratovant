@@ -1166,6 +1166,21 @@ R.loadGLB = async function (buf, onProgress, setMain = true) {
   return mdl;
 };
 
+/* a plain-coloured mesh from raw arrays: parts = [{ pos:[...], nrm:[...], idx:[...], color:[r,g,b,1] }] (ejection seat, parachute) */
+R.makeMesh = function (parts) {
+  const white = tex2D(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST, gl.REPEAT, new Uint8Array([255, 255, 255, 255]));
+  let bmin = [1e9, 1e9, 1e9], bmax = [-1e9, -1e9, -1e9];
+  const prims = parts.map(pt => {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const put = (loc, d, sz) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); };
+    put(0, pt.pos, 3); put(1, pt.nrm, 3); put(2, new Array(pt.pos.length / 3 * 2).fill(0), 2);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); const idx = new Uint32Array(pt.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    for (let i = 0; i < pt.pos.length; i += 3) for (let k = 0; k < 3; k++) { bmin[k] = Math.min(bmin[k], pt.pos[i + k]); bmax[k] = Math.max(bmax[k], pt.pos[i + k]); }
+    return { vao, count: idx.length, type: gl.UNSIGNED_INT, mat: { tex: white, color: pt.color || [1, 1, 1, 1], emis: pt.emis || 0 } };
+  });
+  return { nodes: [{ name: 'mesh', base: M4.ident(), prims, bmin, bmax }], white };
+};
 /* a flat textured quad driven by a 2D canvas (cockpit instrument panels) */
 R.makePanel = function (canvas, emis) {
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);

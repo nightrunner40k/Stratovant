@@ -4,7 +4,7 @@
 
 **▶ [Play in browser](https://nightrunner40k.github.io/Stratovant/)** · [Live 3D banner](https://nightrunner40k.github.io/Stratovant/banner.html)
 
-A browser flight simulator focused on the F-22 Raptor (plus the F-35 and the B-2 Spirit), flown over a blank white floor with a runway and open sea to the west for the carrier group. The F-22 has a working cockpit: live displays and a start panel you click through (battery, APU, right engine, left engine) from cold and dark. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
+A browser flight simulator focused on the F-22 Raptor (plus the F-35 and the B-2 Spirit), flown over a blank white floor with a runway and open sea to the west for the carrier group. The F-22 and F-35 have working cockpits: live displays and a start panel you click through from cold and dark. Press U twice to eject: the canopy blows off, the seat rockets you clear, and you steer the parachute down and walk away. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
 
 ## Run it
 
