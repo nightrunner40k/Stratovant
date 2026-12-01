@@ -34,4 +34,6 @@ Press **H** in the game for the full list. Mouse + keyboard, gamepad and HOTAS (
 
 ## Live banner
 
-**▶ [Watch the live F-22 formation banner](https://nightrunner40k.github.io/Stratovant/banner.html)**
+[![Animated F-22 formation banner](banner.gif)](https://nightrunner40k.github.io/Stratovant/banner.html)
+
+Click the banner to open the live 3D version.
