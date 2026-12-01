@@ -2940,7 +2940,10 @@ function renderFrame(dt) {
     else if (plane.key === 'shuttle' && stsModel) { const gd = jet.gear; jets.push({ M: jMp(jet.q, jet.pos), model: stsModel, shadow: true, heat: jet.heat || 0, vdir: len(jet.vel) > 1 ? norm(jet.vel) : [0, 0, -1],
       partM: n => n.name.startsWith('gearN') || n.name.startsWith('gearM') ? M4.mul(M4.trans([0, (1 - gd) * 2.6, 0]), n.base) : n.base,
       hide: n => (n.startsWith('gearN') || n.startsWith('gearM') || n.startsWith('gearDoor')) && gd < 0.2 }); }
-    else if (plane.key === 'f35' && f35Model) { const gd = jet.gear; jets.push({ M: jMp(jet.q, jet.pos), model: f35Model, shadow: true, partM: n => n.name.startsWith('gearDown') ? M4.mul(M4.trans([0, (1 - gd) * 1.8, 0]), n.base) : n.base, hide: n => (n.startsWith('gearDown') && gd < 0.05) || (n.startsWith('gearLight') && gd < 0.5) || (n.startsWith('gearUp') && gd >= 0.05) || ((camMode !== 'cockpit' || AST.on) && n.startsWith('cockpit') && false) }); }
+    else if (plane.key === 'f35' && f35Model) { const gd = jet.gear;
+      // landing gear: slides up into the bays; anything that has gone up inside the airframe is clipped so it never pokes out through the wing
+      if (gd >= 0.05) jets.push({ M: jMp(jet.q, jet.pos), model: f35Model, shadow: true, partM: n => M4.mul(M4.trans([0, (1 - gd) * 2.0, 0]), n.base), hide: n => !n.startsWith('gearDown'), clip: [[-9, -9, -12], [9, -0.15, 9]] });
+      jets.push({ M: jMp(jet.q, jet.pos), model: f35Model, shadow: true, hide: n => n.startsWith('gearDown') || (n.startsWith('gearLight') && gd < 0.5) || (n.startsWith('gearUp') && gd >= 0.05) || ((camMode !== 'cockpit' || AST.on) && n.startsWith('cockpit') && false) }); }
     else if (plane.key === 'starship' && ssModel) {
       const st2 = jet.d.starship === 2;
       jets.push({ M: jMp(jet.q, jet.pos), model: ssModel, shadow: true, heat: jet.heat || 0, vdir: len(jet.vel) > 1 ? norm(jet.vel) : [0, 0, -1], hide: n => st2 && n.startsWith('booster') });
@@ -4076,80 +4079,91 @@ const F22C = {
 };
 for (const k in F22C.disp) { const d = F22C.disp[k]; d.cv = document.createElement('canvas'); d.cv.width = d.px[0]; d.cv.height = d.px[1]; d.g = d.cv.getContext('2d'); }
 F22C.sp.cv = document.createElement('canvas'); F22C.sp.cv.width = F22C.sp.px[0]; F22C.sp.cv.height = F22C.sp.px[1]; F22C.sp.g = F22C.sp.cv.getContext('2d');
-const isF22 = () => plane.key === 'f22';
+const isF22 = () => plane.key === 'f22' || plane.key === 'f35';   // jets with the clickable glass cockpit
+const isRaptor = () => plane.key === 'f22';
+const engKeys = () => isRaptor() ? ['L', 'R'] : ['C'];
+const ipp = () => isRaptor() ? 'APU' : 'IPP';   // F-35: integrated power package instead of an APU
+// F-35: one panoramic cockpit display (four portals) on the instrument panel face, start panel on the left console top
+F22C.disp35 = { pcd: { c: [0, 0.5035, -7.3275], w: 0.548, h: 0.225, tilt: 10, px: [1200, 492] } };
+F22C.sp35 = { c: [-0.49, 0.305, -6.952], w: 0.2, h: 0.24, rz: 0, rx: -0.29 };   // lies on the sloped left console, beside the throttle
+F22C.eng.C = { sw: false, n: 0, run: false, lit: false };
+{ const d = F22C.disp35.pcd; d.cv = document.createElement('canvas'); d.cv.width = d.px[0]; d.cv.height = d.px[1]; d.g = d.cv.getContext('2d');
+  d.portals = [0, 1, 2, 3].map(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 492; return { cv: c, g: c.getContext('2d'), px: [300, 492] }; }); }
+const curDisp = () => isRaptor() ? F22C.disp : F22C.disp35;
 window.__F22C = F22C;
 function f22Local(d) { return M4.mul(M4.trans([d.c[0], d.c[1], d.c[2] + 0.004]), M4.mul(M4.axisAngle([1, 0, 0], -d.tilt * D2R), M4.scale([d.w, d.h, 1]))); }
-function f22SpLocal() { const s = F22C.sp; return M4.mul(M4.trans(s.c), M4.mul(M4.axisAngle([0, 0, 1], -0.42), M4.mul(M4.axisAngle([1, 0, 0], -Math.PI / 2 + 0.6), M4.scale([s.w, s.h, 1])))); }
-const f22Gen = () => F22C.eng.L.run || F22C.eng.R.run;            // a running engine drives the generators
+function f22SpLocal() { const s = isRaptor() ? F22C.sp : F22C.sp35, rz = isRaptor() ? 0.42 : s.rz, rx = isRaptor() ? 0.6 : s.rx; return M4.mul(M4.trans(s.c), M4.mul(M4.axisAngle([0, 0, 1], -rz), M4.mul(M4.axisAngle([1, 0, 0], -Math.PI / 2 + rx), M4.scale([s.w, s.h, 1])))); }
+const f22Gen = () => engKeys().some(k => F22C.eng[k].run);            // a running engine drives the generators
 const f22Bus = () => F22C.power && (F22C.apuRun || f22Gen());      // main bus: displays, HUD
 // ---- switches on the start panel (canvas pixels) ----
 function f22Switches() {
   const E = F22C.eng;
   return [
     { id: 'batt', x: 40, y: 92, w: 120, h: 150, label: 'BATTERY', on: F22C.power, kind: 'toggle' },
-    { id: 'apu', x: 180, y: 92, w: 120, h: 150, label: 'APU START', on: F22C.apuStart || F22C.apuRun, kind: 'push', lamp: F22C.apuRun ? 'RUN' : F22C.apuStart ? 'START' : null },
+    { id: 'apu', x: 180, y: 92, w: 120, h: 150, label: ipp() + ' START', on: F22C.apuStart || F22C.apuRun, kind: 'push', lamp: F22C.apuRun ? 'RUN' : F22C.apuStart ? 'START' : null },
     { id: 'arm', x: 320, y: 92, w: 120, h: 150, label: 'MASTER ARM', on: F22C.arm, kind: 'toggle', guard: true },
+  ].concat(isRaptor() ? [
     { id: 'engL', x: 60, y: 330, w: 160, h: 190, label: 'ENG L', on: E.L.sw, kind: 'toggle', guard: true, lamp: E.L.run ? 'RUN' : E.L.sw ? 'START' : null },
-    { id: 'engR', x: 260, y: 330, w: 160, h: 190, label: 'ENG R', on: E.R.sw, kind: 'toggle', guard: true, lamp: E.R.run ? 'RUN' : E.R.sw ? 'START' : null },
-  ];
+    { id: 'engR', x: 260, y: 330, w: 160, h: 190, label: 'ENG R', on: E.R.sw, kind: 'toggle', guard: true, lamp: E.R.run ? 'RUN' : E.R.sw ? 'START' : null }] : [
+    { id: 'engC', x: 160, y: 330, w: 160, h: 190, label: 'ENG START', on: E.C.sw, kind: 'toggle', guard: true, lamp: E.C.run ? 'RUN' : E.C.sw ? 'START' : null }]);
 }
 function f22Click(id) {
   audio.click();
   const E = F22C.eng;
-  if (id === 'batt') { F22C.power = !F22C.power; if (F22C.power) { audio.beep(420, 0.25, 0.02); ckSay('Battery on — up-front displays powered. Next: APU START'); } else { F22C.apuStart = false; F22C.apuRun = false; } }
+  if (id === 'batt') { F22C.power = !F22C.power; if (F22C.power) { audio.beep(420, 0.25, 0.02); ckSay(isRaptor() ? 'Battery on — up-front displays powered. Next: APU START' : 'Battery on. Next: IPP START'); } else { F22C.apuStart = false; F22C.apuRun = false; } }
   else if (id === 'arm') { F22C.arm = !F22C.arm; msg('Master arm ' + (F22C.arm ? 'ARM' : 'SAFE'), F22C.arm ? '#ff8a6a' : '#9fd4ff'); }
-  else if (id === 'apu') { if (!F22C.power) { ckSay('No power — battery first'); return; } if (!F22C.apuRun && !F22C.apuStart) { F22C.apuStart = true; ckSay('APU starting…'); } else if (F22C.apuRun && f22Gen()) { F22C.apuRun = false; ckSay('APU off'); } }
-  else if (id === 'engL' || id === 'engR') {
-    const e = E[id === 'engL' ? 'L' : 'R'];
-    if (e.sw) { e.sw = false; if (e.run) { e.run = false; ckSay('Engine ' + id.slice(3) + ' shut down'); } return; }
+  else if (id === 'apu') { if (!F22C.power) { ckSay('No power — battery first'); return; } if (!F22C.apuRun && !F22C.apuStart) { F22C.apuStart = true; ckSay(ipp() + ' starting…'); } else if (F22C.apuRun && f22Gen()) { F22C.apuRun = false; ckSay(ipp() + ' off'); } }
+  else if (id === 'engL' || id === 'engR' || id === 'engC') {
+    const e = E[id.slice(3)];
+    if (e.sw) { e.sw = false; if (e.run) { e.run = false; ckSay((id === 'engC' ? 'Engine' : 'Engine ' + id.slice(3)) + ' shut down'); } return; }
     if (!F22C.power) { ckSay('No power — battery first'); return; }
-    if (!F22C.apuRun && !f22Gen()) { ckSay('No start air — start the APU first'); return; }
-    e.sw = true; ckSay('Engine ' + id.slice(3) + ' start — motoring, watch N2');
+    if (!F22C.apuRun && !f22Gen()) { ckSay('No start air — start the ' + ipp() + ' first'); return; }
+    e.sw = true; ckSay((id === 'engC' ? 'Engine' : 'Engine ' + id.slice(3)) + ' start — motoring, watch N2');
   }
 }
 function f22Cold() {   // cold and dark
   F22C.power = false; F22C.apu = 0; F22C.apuRun = false; F22C.apuStart = false; F22C.arm = false;
-  for (const k of ['L', 'R']) Object.assign(F22C.eng[k], { sw: false, n: 0, run: false, lit: false });
+  for (const k of ['L', 'R', 'C']) Object.assign(F22C.eng[k], { sw: false, n: 0, run: false, lit: false });
   jet.engineOn = false; jet.engineStart = 0; jet.spool = 0; jet.throttle = 0; jet.engFrac = 0;
   F22C.cursor = true; try { document.exitPointerLock && document.exitPointerLock(); } catch (e) { }
-  ckSay('Cold and dark — look down-left (right-drag) and click BATTERY → APU START → ENG R → ENG L  ·  X = auto start');
+  ckSay(isRaptor() ? 'Cold and dark — look down-left (right-drag) and click BATTERY → APU START → ENG R → ENG L  ·  X = auto start' : 'Cold and dark — look down-left (right-drag) and click BATTERY → IPP START → ENG START  ·  X = auto start');
 }
 function f22Hot() {
   F22C.power = true; F22C.apu = 0; F22C.apuRun = false; F22C.apuStart = false; F22C.arm = true; F22C.cursor = false;
-  for (const k of ['L', 'R']) Object.assign(F22C.eng[k], { sw: true, n: 1, run: true, lit: true });
+  for (const k of ['L', 'R', 'C']) Object.assign(F22C.eng[k], { sw: true, n: 1, run: true, lit: true });
   jet.engFrac = 1;
 }
 function f22Auto() {
-  if (f22Gen() && F22C.eng.L.run && F22C.eng.R.run) return;
-  CK.seq = [['batt', 0.8], ['apu', 9.5], ['engR', 17], ['engL', 16]].filter(s => !(s[0] === 'batt' && F22C.power) && !(s[0] === 'apu' && (F22C.apuRun || f22Gen())) && !(s[0] === 'engR' && F22C.eng.R.sw) && !(s[0] === 'engL' && F22C.eng.L.sw));
+  if (engKeys().every(k => F22C.eng[k].run)) return;
+  CK.seq = (isRaptor() ? [['batt', 0.8], ['apu', 9.5], ['engR', 17], ['engL', 16]] : [['batt', 0.8], ['apu', 9.5], ['engC', 17]]).filter(s => !(s[0] === 'batt' && F22C.power) && !(s[0] === 'apu' && (F22C.apuRun || f22Gen())) && !(s[0].startsWith('eng') && F22C.eng[s[0].slice(3)].sw));
   CK.seqT = 0; CK.seqI = 0; CK.f22seq = true; ckSay('Running the start-up checklist…');
 }
 function f22Step(dt) {
   const E = F22C.eng;
   if (CK.seq && CK.f22seq) { CK.seqT -= dt; if (CK.seqT <= 0) { const s = CK.seq[CK.seqI++]; if (!s) { CK.seq = null; CK.f22seq = false; } else { f22Click(s[0]); CK.seqT = s[1]; } } }
   // APU: spools in ~8 s on battery power, provides start air and electrical power
-  if (F22C.apuStart && F22C.power) { F22C.apu = Math.min(1, F22C.apu + dt / 8); if (F22C.apu >= 1) { F22C.apuStart = false; F22C.apuRun = true; audio.beep(600, 0.2, 0.02); ckSay('APU running — start the right engine (ENG R)'); } }
+  if (F22C.apuStart && F22C.power) { F22C.apu = Math.min(1, F22C.apu + dt / 8); if (F22C.apu >= 1) { F22C.apuStart = false; F22C.apuRun = true; audio.beep(600, 0.2, 0.02); ckSay(isRaptor() ? 'APU running — start the right engine (ENG R)' : 'IPP running — ENG START'); } }
   else if (!F22C.apuRun) F22C.apu = Math.max(0, F22C.apu - dt / 5);
   if (!F22C.power && !f22Gen()) { F22C.apuRun = false; F22C.apuStart = false; }
   // engines: motoring on start air to ~20% N2, light-off, accelerate to idle (~60%), then follow the throttle through the jet's own spool
-  for (const k of ['L', 'R']) {
+  for (const k of engKeys()) {
     const e = E[k];
     if (e.sw && !e.run) {
-      const air = F22C.apuRun || (f22Gen() && (k === 'L' ? E.R.run : E.L.run));
+      const air = F22C.apuRun || (f22Gen() && (k === 'L' ? E.R.run : k === 'R' ? E.L.run : false));
       if (air) e.n = Math.min(e.lit ? 0.62 : 0.22, e.n + dt * (e.lit ? 0.035 : 0.06));
-      if (!e.lit && e.n >= 0.2 && (jet.fuel > 0 || world.infFuel)) { e.lit = true; audio.burst(0.25, 220, 50, 0.6); ckSay('ENG ' + k + ' light-off — temperatures rising'); }
-      if (e.lit && e.n >= 0.6) { e.run = true; audio.beep(520, 0.15, 0.02); ckSay(k === 'R' ? 'Right engine at idle — now ENG L' : 'Both engines at idle — APU can go off. Ready to taxi'); }
+      if (!e.lit && e.n >= 0.2 && (jet.fuel > 0 || world.infFuel)) { e.lit = true; audio.burst(0.25, 220, 50, 0.6); ckSay((k === 'C' ? 'Engine' : 'ENG ' + k) + ' light-off — temperatures rising'); }
+      if (e.lit && e.n >= 0.6) { e.run = true; audio.beep(520, 0.15, 0.02); ckSay(k === 'R' ? 'Right engine at idle — now ENG L' : k === 'C' ? 'Engine at idle — ready to taxi' : 'Both engines at idle — APU can go off. Ready to taxi'); }
     } else if (!e.sw) { e.run = false; e.lit = false; e.n = Math.max(0, e.n - dt * 0.08); }
     if (e.run && !e.wasRun) jet.spool = Math.max(jet.spool, e.n);
     e.wasRun = e.run;
     if (e.run) e.n = jet.spool;
-    if (jet.fuel <= 0 && !world.infFuel && e.run) { e.run = false; e.lit = false; ckSay('ENG ' + k + ' flame-out — no fuel'); }
+    if (jet.fuel <= 0 && !world.infFuel && e.run) { e.run = false; e.lit = false; ckSay((k === 'C' ? 'Engine' : 'ENG ' + k) + ' flame-out — no fuel'); }
   }
-  const want = ((E.L.run ? 1 : 0) + (E.R.run ? 1 : 0)) / 2;
+  const ek = engKeys(), want = ek.filter(k => E[k].run).length / ek.length;
   jet.engFrac = (jet.engFrac == null ? want : jet.engFrac + (want - jet.engFrac) * Math.min(1, dt * 0.6));
-  jet.engineOn = E.L.run || E.R.run;
-  jet.engineStart = !jet.engineOn && ((E.L.sw && E.L.lit) || (E.R.sw && E.R.lit)) ? 1 : 0;
-  if (F22C.apuRun && f22Gen() && E.L.run && E.R.run) { F22C.apuOffT = (F22C.apuOffT || 0) + dt; if (F22C.apuOffT > 25) { F22C.apuRun = false; F22C.apuOffT = 0; ckSay('APU shut down automatically'); } } else F22C.apuOffT = 0;
+  jet.engineOn = f22Gen();
+  jet.engineStart = !jet.engineOn && ek.some(k => E[k].sw && E[k].lit) ? 1 : 0;
+  if (F22C.apuRun && ek.every(k => E[k].run)) { F22C.apuOffT = (F22C.apuOffT || 0) + dt; if (F22C.apuOffT > 25) { F22C.apuRun = false; F22C.apuOffT = 0; ckSay(ipp() + ' shut down automatically'); } } else F22C.apuOffT = 0;
 }
 // ---- drawing ----
 const GRN = '#5dff8a', CYN = '#6fe6ff', AMB = '#ffbf3a', RED = '#ff5040', WHT = '#e8f0ec';
@@ -4207,12 +4221,12 @@ function drawADI(d) {   // attitude, speed and altitude
 function drawENG(d) {   // two engines: N2, temperature, nozzle, fuel flow; APU; fuel
   const g = d.g, W = d.px[0], H = d.px[1]; f22Frame(g, W, H, 'ENG');
   const E = F22C.eng;
-  [['L', W * 0.28], ['R', W * 0.72]].forEach(([k, x]) => {
+  (isRaptor() ? [['L', W * 0.28], ['R', W * 0.72]] : [['C', W * 0.5]]).forEach(([k, x]) => {
     const e = E[k], n2 = e.run ? jet.spool * 100 : e.n * 100, ab = e.run ? jet.ab : 0;
     const ftit = e.lit || e.run ? 380 + 520 * Math.max(0, (n2 - 55) / 45) + 180 * ab : 20;
     const noz = e.run ? (ab > 0.05 ? 40 + 55 * ab : n2 > 90 ? 15 : 40 - (n2 - 60) * 0.6) : 0;
     const ff = e.run ? (600 + 9000 * Math.max(0, (n2 - 60) / 40) + 25000 * ab) * Math.sqrt(atm(jet.alt).sigma) : 0;
-    g.fillStyle = WHT; g.font = '700 22px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillText(k, x, 58);
+    g.fillStyle = WHT; g.font = '700 22px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.fillText(k === 'C' ? 'F135' : k, x, 58);
     const bar = (y, v, max, lab, col, txt) => { g.strokeStyle = '#3a4a40'; g.lineWidth = 2; g.strokeRect(x - 55, y, 110, 20); g.fillStyle = col; g.fillRect(x - 54, y + 1, 108 * clamp(v / max, 0, 1), 18); g.fillStyle = CYN; g.font = '500 14px "Barlow Condensed", sans-serif'; g.textAlign = 'left'; g.fillText(lab, x - 55, y - 4); g.fillStyle = WHT; g.textAlign = 'right'; g.fillText(txt, x + 55, y - 4); };
     bar(84, n2, 110, 'N2 %', n2 > 102 ? AMB : GRN, n2.toFixed(0));
     bar(144, ftit, 1200, 'FTIT °C', ftit > 1000 ? RED : ftit > 900 ? AMB : GRN, ftit.toFixed(0));
@@ -4222,7 +4236,7 @@ function drawENG(d) {   // two engines: N2, temperature, nozzle, fuel flow; APU;
     g.fillText(e.run ? (ab > 0.05 ? 'A/B' : 'RUN') : e.lit ? 'LIGHT-OFF' : e.sw ? 'MOTOR' : 'OFF', x, 312);
   });
   g.fillStyle = CYN; g.font = '500 16px "Barlow Condensed", sans-serif'; g.textAlign = 'left';
-  g.fillText('APU ' + (F22C.apuRun ? 'RUN' : F22C.apuStart ? Math.round(F22C.apu * 100) + '%' : 'OFF'), 16, H - 46);
+  g.fillText(ipp() + ' ' + (F22C.apuRun ? 'RUN' : F22C.apuStart ? Math.round(F22C.apu * 100) + '%' : 'OFF'), 16, H - 46);
   g.fillText('FUEL ' + (world.infFuel ? '∞' : Math.round(jet.fuel * 2.2046 / 10) * 10 + ' LB'), 16, H - 22);
   g.textAlign = 'right'; g.fillText('THR ' + Math.round(Math.min(jet.throttle, 1) * 100) + '%' + (jet.throttle > 1 ? ' MAX' : ''), W - 16, H - 22);
 }
@@ -4241,10 +4255,9 @@ function drawSTO(d) {   // stores: planform, weapon bays, gun, flares, master ar
 function drawUFDL(d) {   // ICAWS: warnings, cautions, advisories
   const g = d.g, W = d.px[0], H = d.px[1]; f22Frame(g, W, H, null);
   const E = F22C.eng, L = [];
-  if (!E.L.run) L.push([E.L.sw ? 'ENG L START' : 'ENG L OFF', E.L.sw ? AMB : RED]);
-  if (!E.R.run) L.push([E.R.sw ? 'ENG R START' : 'ENG R OFF', E.R.sw ? AMB : RED]);
+  for (const k of engKeys()) { const e = E[k], nm = k === 'C' ? 'ENG' : 'ENG ' + k; if (!e.run) L.push([e.sw ? nm + ' START' : nm + ' OFF', e.sw ? AMB : RED]); }
   if (!f22Gen()) L.push(['GEN OFF', AMB]);
-  if (F22C.apuRun) L.push(['APU ON', CYN]);
+  if (F22C.apuRun) L.push([ipp() + ' ON', CYN]);
   if (jet.fuel < Math.min(1200, jet.d.fuelMax * 0.15) && !world.infFuel) L.push(['BINGO FUEL', AMB]);
   if (jet.gear > 0.5 && !jet.onGround && jet.V > jet.d.gearSpeed) L.push(['GEAR SPEED', AMB]);
   if (jet.dmg && jet.dmg.fire) L.push(['FIRE', RED]);
@@ -4265,6 +4278,18 @@ function drawUFDR(d) {   // CNI: comms, navigation, fuel, time
   row(208, 'BINGO', '2800 LB');
   row(248, 'TIME', String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'));
   row(288, 'MODE', fcsName(jet.mode).split(' ')[0].toUpperCase());
+}
+function drawPCD(d) {   // F-35 panoramic cockpit display: engine · attitude · situation · stores/cautions
+  const g = d.g, W = d.px[0], H = d.px[1];
+  const fns = [drawENG, drawADI, drawSD, drawSTO];
+  d.portals.forEach((p, i) => { fns[i](p); g.drawImage(p.cv, i * 300, 0); });
+  // caution strip across the bottom of the stores portal
+  const E = F22C.eng, L = [];
+  if (!E.C.run) L.push(E.C.sw ? 'ENG START' : 'ENG OFF');
+  if (jet.fuel < Math.min(1200, jet.d.fuelMax * 0.15) && !world.infFuel) L.push('BINGO');
+  if (jet.gear > 0.5 && !jet.onGround && jet.V > jet.d.gearSpeed) L.push('GEAR SPD');
+  if (L.length) { g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(900, 60, 300, 26 * L.length + 10); g.fillStyle = AMB; g.font = '700 22px "Barlow Condensed", sans-serif'; g.textAlign = 'left'; L.forEach((t, j) => g.fillText(t, 912, 82 + j * 26)); }
+  g.strokeStyle = '#0d1410'; g.lineWidth = 6; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * 300, 0); g.lineTo(i * 300, H); g.stroke(); }
 }
 function drawStartPanel() {
   const s = F22C.sp, g = s.g, W = s.px[0], H = s.px[1];
@@ -4295,12 +4320,14 @@ function drawStartPanel() {
 // ---- 3D entries ----
 function f22Entries(jMp, jets) {
   const base = jMp(jet.q, jet.pos), bus = f22Bus(), fr = F22C.frame++;
-  const draws = { sd: drawSD, adi: drawADI, eng: drawENG, sto: drawSTO, ufdl: drawUFDL, ufdr: drawUFDR };
+  const draws = { sd: drawSD, adi: drawADI, eng: drawENG, sto: drawSTO, ufdl: drawUFDL, ufdr: drawUFDR, pcd: drawPCD };
   let i = 0;
-  for (const k in F22C.disp) {
-    const d = F22C.disp[k];
+  const DSP = curDisp();
+  for (const k in DSP) {
+    const d = DSP[k];
     if (!d.panel) d.panel = R.makePanel(d.cv, 0.12);
     const on = k === 'ufdl' || k === 'ufdr' ? F22C.power : bus;
+    if (k === 'pcd' && d.cv.width !== d.px[0]) { d.cv.width = d.px[0]; }
     if ((fr + i) % 3 === 0 || d.wasOn !== on) { if (on) draws[k](d); else f22Off(d); R.updatePanel(d.panel, d.cv); d.wasOn = on; }
     d.panel.mat.emis = on ? 0.12 : 0;
     jets.push({ M: M4.mul(base, f22Local(d)), model: d.panel, shadow: false, tint: on ? [1, 1, 1, 1] : [0.2, 0.2, 0.2, 1] });
@@ -4327,7 +4354,7 @@ function f22Hit(mx, my) {
 }
 // HUD glass outline in screen space (the HUD only draws inside it)
 function f22HudBox(proj) {
-  const pts = [[-0.15, 1.57, -6.47], [0.15, 1.57, -6.47], [-0.15, 1.86, -6.47], [0.15, 1.86, -6.47]].map(p => proj(jet.worldPoint(p)));
+  const pts = (isRaptor() ? [[-0.15, 1.57, -6.47], [0.15, 1.57, -6.47], [-0.15, 1.86, -6.47], [0.15, 1.86, -6.47]] : [[-0.34, 0.66, -7.55], [0.34, 0.66, -7.55], [-0.34, 1.12, -7.55], [0.34, 1.12, -7.55]]).map(p => proj(jet.worldPoint(p)));
   if (pts.some(p => !p)) return null;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   return { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
