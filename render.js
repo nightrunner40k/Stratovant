@@ -1535,7 +1535,7 @@ vec3 airfield(vec2 a, vec3 base, float d, inout float spec){
   vec3 asph=vec3(.095,.095,.10)*(.85+.3*vn(a*1.3));
   vec3 c=base;
   // mown grass strips
-  if(ax<500.&&az<2400.) c=mix(c, c*vec3(1.15,1.2,1.05), .5+.5*step(.5,fract(a.y/40.)));
+  if(ax<500.&&az<2400.&&uFlat<.5) c=mix(c, c*vec3(1.15,1.2,1.05), .5+.5*step(.5,fract(a.y/40.)));
   bool paved=false;
   // runway 45 m x 3000 m
   if(ax<23.&&az<1560.){
@@ -1654,7 +1654,7 @@ void main(){
   if(uAir==1){
     for(int k=0;k<4;k++){ vec4 ap=uApr[k]; vec2 q=abs(vWo-ap.xy); if(q.x<ap.z&&q.y<ap.w){ col=texture(uConcrete, vWo/9.).rgb*vec3(.6,.6,.62)*(.9+.15*vn(vWo/30.)); spec=.2; if(fract(vWo.x/48.)<.006||fract(vWo.y/60.)<.005) col=mix(col,vec3(.7,.58,.15),.7); } }
     for(int k=0;k<3;k++){ vec4 rw=uRwy[k]; vec2 u=vec2(sin(rw.z),cos(rw.z)); vec2 p=vWo-rw.xy; vec2 a=vec2(dot(p,vec2(u.y,-u.x)), dot(p,u)); if(abs(a.x)<220.&&abs(a.y)<rw.w+300.) col=rwyPaint(a, rw.w, col, d, spec); }
-  } else if(abs(a.x)<600.&&abs(a.y)<2500.&&uFlat<.5) col=airfield(a, col, d, spec);
+  } else if(abs(a.x)<600.&&abs(a.y)<2500.&&(uFlat<.5||max(abs(vT.x),abs(vT.y))<uTile*.5)) col=airfield(a, col, d, spec);   // white floor: only the one airfield at the start
   vec2 TL=tLight(wp);
   vec3 sc=sunColorAt(h);
   float sh=min(min(shadowPCF(vW,N), cloudShadow(wp)), TL.x);
