@@ -1,2 +1,33 @@
-# Stratovant
-Flight simulator prototype featuring realistic graphics, custom jet models, and a foundation for Stratovant.
+# STRATOVANT 2
+
+A browser flight simulator focused on the F-22 Raptor (plus the F-35), flown over a blank white floor with open sea to the west for the carrier group. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
+
+## Run it
+
+Open it through a web server (browsers block loading the 3D models from `file://`):
+
+```
+python3 -m http.server 8000
+```
+
+then go to http://localhost:8000.
+
+### GitHub Pages
+
+Push this folder to a repository, then in the repository's **Settings → Pages** choose the branch and the root folder. The sim is then live at `https://<your-name>.github.io/<repo>/`.
+
+## Controls
+
+Press **H** in the game for the full list. Mouse + keyboard, gamepad and HOTAS (e.g. Thrustmaster T.16000M) are supported; pick the scheme in Settings.
+
+## Files
+
+- `index.html` – page, menus, settings
+- `game.js` – game logic, cockpit, HUD, AI, missions, audio
+- `flight.js` – flight model
+- `render.js` – WebGL2 renderer
+- `*.glb` – 3D models
+
+## Credits
+
+3D models are by their respective authors (see the credits in the in-game menu), used under their licences (CC-BY / CC-BY-NC-SA). Keep the attributions if you publish the project, and note that CC-BY-NC models must not be used commercially.
