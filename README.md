@@ -1,6 +1,6 @@
 # STRATOVANT 2
 
-[![Animated F-22 formation banner](banner.gif)](https://nightrunner40k.github.io/Stratovant/banner.html)
+**▶ [Watch the live 3D F-22 formation banner](https://nightrunner40k.github.io/Stratovant/banner.html)**
 
 A browser flight simulator focused on the F-22 Raptor (plus the F-35), flown over a blank white floor with open sea to the west for the carrier group. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
 
