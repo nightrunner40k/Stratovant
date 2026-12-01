@@ -3158,8 +3158,12 @@ function quatFromDir(d) {
   if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; return [(y[0] + x[1]) / s, 0.25 * s, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
   const s = Math.sqrt(1 + m22 - m00 - m11) * 2; return [(z[0] + x[2]) / s, (z[1] + y[2]) / s, 0.25 * s, (x[1] - y[0]) / s];
 }
+let dynRes = 1;
 function autoQuality() {
-  if (!started || paused || autoQ > 3) return;
+  if (!started || paused) return;
+  if (fps < 45 && dynRes > 0.56) { dynRes = Math.max(0.55, dynRes - 0.1); resize(); }
+  else if (fps > 58 && dynRes < 1) { dynRes = Math.min(1, dynRes + 0.05); resize(); }
+  if (autoQ > 3) return;
   if (fps < 34) { autoQ++; const order = ['ultra', 'high', 'medium', 'low']; const i = order.indexOf(S.quality); if (i < 3) { S.quality = order[i + 1]; applyQuality(); syncUI(); msg('Lowered cloud quality to ' + QUAL[S.quality].label + ' for smoother frame rate', '#9fd4ff'); } }
   else if (fps > 55) autoQ = 4;
 }
@@ -3168,8 +3172,9 @@ function autoQuality() {
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   // render at the screen's real pixel density (high-DPI laptops included), capped so very large screens stay fast
-  const w = innerWidth, h = innerHeight, cap = S.quality === 'ultra' ? 8.3e6 : S.quality === 'high' ? 5.2e6 : 3.7e6;
+  const w = innerWidth, h = innerHeight, cap = S.quality === 'ultra' ? 5.0e6 : S.quality === 'high' ? 3.0e6 : S.quality === 'medium' ? 2.1e6 : 1.4e6;
   let rs = DPR * (QUAL[S.quality].res || 1); if (w * h * rs * rs > cap) rs = Math.sqrt(cap / (w * h));
+  rs *= dynRes;   // dynamic resolution: drops when the frame rate falls, climbs back when there is headroom (FXAA keeps edges smooth)
   canvas.width = Math.round(w * rs); canvas.height = Math.round(h * rs);
   hud.width = Math.round(w * DPR); hud.height = Math.round(h * DPR);
   R.resize(canvas.width, canvas.height, QUAL[S.quality].scale);
