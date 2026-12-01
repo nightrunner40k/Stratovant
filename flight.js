@@ -1211,8 +1211,8 @@ class World {
     if (p.hp <= 0) { p.crash('Shot down' + (by && by.kind ? ' by a ' + (by.kind === 'su35' ? 'Su-35' : by.kind.toUpperCase()) : ''), { sev: 'air' }); this.emit({ type: 'boom', pos: p.pos.slice(), size: 0.9, air: true }); }
   }
   playerFlares() {
-    const p = this.player; if ((p.flares || 0) <= 0 || (this.flareCd || 0) > 0) return false;
-    this.flareCd = 0.35; p.flares -= 2;
+    const p = this.player; if (((p.flares || 0) <= 0 && !this.infAmmo) || (this.flareCd || 0) > 0) return false;
+    this.flareCd = 0.35; if (!this.infAmmo) p.flares -= 2;
     for (let i = 0; i < 2; i++) this.flares.push({ pos: p.pos.slice(), vel: add(scl(p.vel, 0.6), [(Math.random() - 0.5) * 40, -25, (Math.random() - 0.5) * 40]), t: 0, heat: 1 });
     this.emit({ type: 'flare', pos: p.pos.slice() });
     return true;

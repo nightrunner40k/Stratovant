@@ -178,7 +178,7 @@ body:has(#menu.hidden) #showroom,body:has(#choices.hidden) #showroom{display:non
     </div>
     <div class="card">
       <h2>Settings</h2>
-      <div class="row"><label for="realSel">Mode</label><select id="realSel"><option value="sandbox">Sandbox (forgiving)</option><option value="realistic">Realistic (structural limits, part damage)</option></select></div>
+      <div class="row"><label for="realSel">Mode</label><select id="realSel"><option value="sandbox">Sandbox (forgiving, unlimited weapons)</option><option value="realistic">Realistic (structural limits, part damage)</option></select></div>
       <div class="row"><label for="wxSel">Weather</label><select id="wxSel"><option value="clear">Clear</option><option value="breezy">Windy, gusty</option><option value="rain">Overcast, rain</option><option value="storm">Thunderstorm</option><option value="winter">Winter, icing</option></select></div>
       <div class="row"><label for="windDir">Wind from <span class="val" id="windDirVal"></span></label><input id="windDir" type="range" min="0" max="359" step="1"></div>
       <div class="row"><label for="windKt">Wind speed <span class="val" id="windKtVal"></span></label><input id="windKt" type="range" min="0" max="45" step="1"></div>
@@ -200,7 +200,7 @@ body:has(#menu.hidden) #showroom,body:has(#choices.hidden) #showroom{display:non
       </div>
       <label class="chk"><input type="checkbox" id="invChk"> Invert pitch</label>
       <label class="chk"><input type="checkbox" id="fuelChk"> Unlimited fuel</label>
-      <label class="chk"><input type="checkbox" id="ammoChk"> Unlimited weapons</label>
+      <label class="chk"><input type="checkbox" id="ammoChk"> Unlimited weapons (always on in Sandbox mode)</label>
     </div>
     <div class="card">
       <h2>Controls</h2>

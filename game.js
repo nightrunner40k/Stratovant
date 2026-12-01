@@ -2907,7 +2907,7 @@ function frame(now) {
     boosterStep(dt); rdStep(dt); strandStep(dt); stormStep(dt);
     if (EJ) { ejStep(dt); if (!jet.crashed) jet.throttle = EJ.thr; inp.pitch = 0; inp.roll = 0; inp.yaw = 0; inp.gun = false; }   // nobody is flying the jet any more
     if (AST.on) { inp.pitch = 0; inp.roll = 0; inp.yaw = 0; inp.gun = false; evaStep(dt); }
-    world.infFuel = S.infFuel; world.infAmmo = S.infAmmo;
+    world.infFuel = S.infFuel; world.infAmmo = S.infAmmo || (S.realism || 'sandbox') !== 'realistic';   // Sandbox mode: unlimited missiles, bullets and flares
     acc += dt;
     let n = 0;
     while (acc >= PH && n < 20) { if (!window.__freeze) { world.step(PH, inp); warStep(PH); } acc -= PH; n++; }
@@ -4265,7 +4265,7 @@ function drawSTO(d) {   // stores: planform, weapon bays, gun, flares, master ar
   ws.forEach((wk, i) => { const n = (jet.loadout[wk] || []).reduce((a, b) => a + b, 0), sel = world.weapon === wk, y = 180 + i * 30;
     g.fillStyle = sel ? '#0b2a1a' : '#000'; g.fillRect(cx - 70, y - 18, 140, 24); g.strokeStyle = sel ? GRN : '#3a4a40'; g.strokeRect(cx - 70, y - 18, 140, 24);
     g.fillStyle = sel ? GRN : WHT; g.fillText((WSHORT[wk] || wk) + '  ×' + (world.infAmmo ? '∞' : n), cx, y); });
-  g.textAlign = 'left'; g.fillStyle = WHT; g.fillText('GUN ' + (world.infAmmo ? '∞' : jet.ammo), 16, H - 46); g.fillText('FLR ' + (jet.flares != null ? jet.flares : '—'), 16, H - 22);
+  g.textAlign = 'left'; g.fillStyle = WHT; g.fillText('GUN ' + (world.infAmmo ? '∞' : jet.ammo), 16, H - 46); g.fillText('FLR ' + (world.infAmmo ? '∞' : jet.flares != null ? jet.flares : '—'), 16, H - 22);
   g.textAlign = 'right'; g.fillStyle = F22C.arm ? RED : CYN; g.font = '700 18px "Barlow Condensed", sans-serif'; g.fillText(F22C.arm ? 'MASTER ARM' : 'SAFE', W - 16, H - 22);
 }
 function drawUFDL(d) {   // ICAWS: warnings, cautions, advisories
