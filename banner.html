@@ -172,7 +172,7 @@ function frame() {
   const L = 6, p = (t % L) / L * Math.PI * 2;   // one seamless cycle every 6 seconds
   // flight: the formation sways in place and loops
   formation.position.x = 4.5 + Math.sin(p) * 0.04;   // formation sits right of the title, fully in frame
-  formation.position.y = -0.1 + Math.sin(p * 2) * 0.02;   // flies a bit lower, above the subtitle line
+  formation.position.y = -0.1 + Math.sin(p * 2) * 0.06;   // tiny up-and-down bob   // flies a bit lower, above the subtitle line
   formation.children.forEach((j, i) => {
     j.rotation.z = 0;   // gentle roll
   });
