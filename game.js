@@ -4416,9 +4416,9 @@ function ejBuildModels() {
   for (let i = 0; i < 4; i++) box(i % 2 ? K : Y, 0, 0.42 - i * 0.025, -0.28, 0.22, 0.025, 0.035);   // yellow-and-black ejection handle
   box(Y, -0.18, 0.40, -0.26, 0.03, 0.12, 0.03); box(Y, 0.18, 0.40, -0.26, 0.03, 0.12, 0.03);
   seatModel = R.makeMesh(Object.values(parts));
-  // ---- parachute: 24-gore round canopy (alternating orange and white) on suspension lines; origin where the risers meet ----
+  // ---- parachute: 24-gore round canopy (olive drab) on suspension lines; origin where the risers meet ----
   const gores = 24, rings = 9, Rd = 3.7, ys = 5.6, Hd = 2.5, amax = 80 * D2R, ca = Math.cos(amax);
-  const orange = { pos: [], nrm: [], idx: [], color: [0.95, 0.38, 0.08, 1] }, white = { pos: [], nrm: [], idx: [], color: [0.92, 0.91, 0.87, 1] };
+  const orange = { pos: [], nrm: [], idx: [], color: [0.29, 0.32, 0.17, 1] }, white = { pos: [], nrm: [], idx: [], color: [0.36, 0.39, 0.22, 1] };   // olive drab gores, two shades
   for (let gI = 0; gI < gores; gI++) {
     const p = gI % 2 ? white : orange, b = p.pos.length / 3, sub3 = 3;
     for (let i = 0; i <= rings; i++) {
