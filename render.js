@@ -336,8 +336,8 @@ void main(){
 const VS_MESH = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aUv;
 uniform mat4 uVP, uM, uL;
-out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vMP;
-void main(){ vec4 w=uM*vec4(aPos,1.); vW=w.xyz; vN=mat3(uM)*aNrm; vUv=aUv; vMP=(uL*vec4(aPos,1.)).xyz; gl_Position=uVP*w; }`;
+out vec3 vW; out vec3 vN; out vec2 vUv; out vec3 vMP; out vec3 vRP; out mat3 vNM;
+void main(){ vec4 w=uM*vec4(aPos,1.); vW=w.xyz; vN=mat3(uM)*aNrm; vUv=aUv; vMP=(uL*vec4(aPos,1.)).xyz; vRP=aPos; vNM=mat3(uM); gl_Position=uVP*w; }`;
 const CLIP = `uniform vec3 uClipMin, uClipMax; uniform float uClipOn; in vec3 vMP;
 bool clipped(){ return uClipOn>.5 && (any(lessThan(vMP,uClipMin))||any(greaterThan(vMP,uClipMax))); }
 `;
@@ -346,9 +346,28 @@ uniform sampler2D uTex, uSpecTex; uniform sampler2DShadow uShadow;
 uniform mat4 uShadowM; uniform vec4 uTint, uMatColor; uniform float uSpecOn, uEmis, uAlpha, uGlass, uShadowOn, uMetal;
 uniform vec3 uCam, uVelDir; uniform float uCloudSh, uAlphaTest, uHeat;
 uniform vec3 uSpotP, uSpotD; uniform float uSpotI; uniform vec4 uDust; uniform vec3 uDustC;
-in vec3 vW; in vec3 vN; in vec2 vUv;
+in vec3 vW; in vec3 vN; in vec2 vUv; in vec3 vRP; in mat3 vNM;
+uniform float uSuit;
 ` + CLIP + `
 layout(location=0) out vec4 oC; layout(location=1) out vec4 oD;
+/* spacesuit surface detail, in the suit's own rest space so it moves with the limbs */
+float sh3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float sn3(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+  return mix(mix(mix(sh3(i),sh3(i+vec3(1,0,0)),f.x),mix(sh3(i+vec3(0,1,0)),sh3(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(sh3(i+vec3(0,0,1)),sh3(i+vec3(1,0,1)),f.x),mix(sh3(i+vec3(0,1,1)),sh3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float sfbm(vec3 p){ return sn3(p)*.5+sn3(p*2.03)*.25+sn3(p*4.01)*.125; }
+float suitH(vec3 p, float shell, float fab, float fd){
+  float h=(sfbm(p*7.)-.44)*.9*(1.-shell*.85);               // folds and creases of the soft suit
+  h+=(sfbm(p*29.)-.44)*.3*(1.-shell*.9);                     // fine wrinkles
+  if(fab>.5){
+    h+=(sin(p.x*880.+p.z*600.)*sin(p.y*880.))*.018*fd*fd;       // woven Ortho-fabric texture
+    vec3 r=abs(fract(p*70.)-.5);                             // ripstop grid
+    h-=(smoothstep(.465,.5,max(r.x,r.y))+smoothstep(.465,.5,max(r.y,r.z)))*.045*fd;
+    float s=abs(fract(p.y*8.5+sn3(p*3.)*.3)-.5); h-=smoothstep(.44,.5,s)*.55; // stitched panel seams
+  } else if(shell>.5) h+=(sn3(p*160.)-.5)*.02*fd;           // orange-peel on painted hard shell
+  return h;
+}
+
 float shadowPCF(vec3 w, vec3 n){
   if(uShadowOn<.5) return 1.;
   vec4 s=uShadowM*vec4(w+n*.04,1.); vec3 c=s.xyz/s.w*.5+.5;
@@ -364,13 +383,39 @@ void main(){
   vec3 alb=tx.rgb*uTint.rgb*uMatColor.rgb;
   vec3 V=normalize(-vW);
   vec3 N=normalize(vN); if(dot(N,V)<0.) N=-N;
+  float suitSm=-1., suitMirror=0., suitSheen=0., suitMetal=0.;
+  if(uSuit>.5){
+    vec3 p=vRP; float dist=length(vW), fd=1.-smoothstep(1.5,9.,dist), cls=uSuit;
+    float shell = cls>7.5 && ((p.y>1.55&&abs(p.x)<.2) || (p.z>.05&&p.y>.95)) ? 1. : 0.;
+    float boot = p.y<.26 ? 1. : 0.;
+    float fab = (cls<1.5||cls>7.5||cls>1.5&&cls<2.5||cls>6.5&&cls<7.5) && shell<.5 && boot<.5 ? 1. : 0.;
+    if(cls>4.5&&cls<5.5){ suitMirror=1.; suitSm=1.; alb=vec3(.03,.025,.015); }
+    else {
+      float h0=suitH(p,shell,fab,fd);
+      if(fd>.01 && cls<4.5 || cls>5.5){
+        const float e=.0016;
+        vec3 g=vec3(suitH(p+vec3(e,0,0),shell,fab,fd)-h0, suitH(p+vec3(0,e,0),shell,fab,fd)-h0, suitH(p+vec3(0,0,e),shell,fab,fd)-h0)/e;
+        vec3 gw=vNM*g; gw-=N*dot(gw,N); N=normalize(N-gw*.0028*max(fd,.25));
+      }
+      alb*=clamp(.9+h0*.28,.62,1.06)*(.95+.1*sfbm(p*2.5+3.));      // cavities darker, cloth not perfectly even
+      float grime=smoothstep(.42,.02,p.y)*.75 + exp(-pow((p.y-.47)/.07,2.))*smoothstep(-.05,-.2,p.z)*.45 + smoothstep(.58,.8,sfbm(p*5.))*.35;
+      grime+=smoothstep(.55,.75,sfbm(p*13.+7.))*.2*(1.-shell);
+      alb=mix(alb, alb*vec3(.66,.6,.54), clamp(grime,0.,.75)*(cls>4.5&&cls<6.5?.3:1.));
+      if(fab>.5){ suitSm=.04; suitSheen=1.; }
+      else if(shell>.5){ suitSm=.62; }
+      else if(boot>.5 || cls>2.5&&cls<3.5){ suitSm=.18; alb*=.92+.14*sfbm(p*45.); }
+      else if(cls>3.5&&cls<4.5){ suitSm=.92; suitMetal=1.; alb*=.86+.2*sn3(vec3(p.x*500.,p.y*6.,p.z*500.)); }
+      else if(cls>5.5&&cls<6.5){ suitSm=.78; }
+      else suitSm=.1;
+    }
+  }
   vec3 wp=vW+uCam;
   vec3 sc=sunColorAt(wp.y);
   vec2 TL=tLight(wp);
   float sh=min(min(shadowPCF(vW,N), cloudShadow(wp)), TL.x);
   float ndl=max(dot(N,uSunDir),0.);
   vec3 Hh=normalize(V+uSunDir);
-  float sm = uSpecOn>.5 ? texture(uSpecTex,vUv).a : .25;
+  float sm = suitSm>=0. ? suitSm : (uSpecOn>.5 ? texture(uSpecTex,vUv).a : .25);
   float gloss=mix(30.,90.,sm);
   float fres=.04+.96*pow(1.-max(dot(N,V),0.),5.);
   float spec=(gloss+8.)/(8.*PI)*pow(max(dot(N,Hh),0.),gloss)*mix(.03,.10,sm)*(1.+uMetal*3.);
@@ -381,6 +426,11 @@ void main(){
   vec3 R=reflect(-V,N);
   vec3 env = R.y>0. ? skyColor(R) : gnd*1.2;
   col+=env*fres*mix(.12,.35,sm);
+  if(uSuit>.5){
+    col+=sc*ndl*sh*suitSheen*pow(1.-max(dot(N,V),0.),3.)*alb*.5;          // soft cloth sheen at grazing angles
+    col+=env*alb*suitMetal*(.35+.65*fres)*.7 + sc*pow(max(dot(N,Hh),0.),180.)*suitMetal*sh*ndl*2.;
+    if(suitMirror>0.){ vec3 gold=vec3(1.,.77,.34); col=env*gold*(.45+.55*fres)*1.15 + sc*gold*pow(max(dot(N,Hh),0.),600.)*60.*sh + alb*amb; }
+  }
   col+=alb*uEmis*6.;
   if(uSpotI>0.){ vec3 Ls=uSpotP-vW; float ds=length(Ls); Ls/=max(ds,1e-3); float cone=smoothstep(.80,.93,dot(-Ls,uSpotD)); col+=alb*max(dot(N,Ls),0.)*cone*uSpotI*3./(1.+ds*ds*.012); }
   if(uHeat>.12){ float hf=uHeat*smoothstep(.1,.9,dot(N,uVelDir))*smoothstep(.12,.5,uHeat); vec3 hc=mix(vec3(1.,.22,.04),vec3(1.,.7,.38),sat(uHeat-.7)); col+=hc*pow(hf,1.5)*45.; }
@@ -1083,7 +1133,8 @@ R.loadGLB = async function (buf, onProgress, setMain = true) {
     const sp = m.extensions && m.extensions.KHR_materials_specular && m.extensions.KHR_materials_specular.specularTexture;
     const st = sp ? await loadImg(json.textures[sp.index].source, false) : null;
     const name = m.name || '';
-    return { name, tex: bt, spec: st, mask: m.alphaMode === 'MASK', glass: /glass/.test(name), emis: /pos_lights|lights_t|screens|dials|ilit_/.test(name) ? (/ilit_/.test(name) ? 0.035 : /screens|dials/.test(name) ? 0.04 : 0.15) : 0, color: pb.baseColorFactor || [1, 1, 1, 1] };
+    const SUIT = { astro_01: 1, astro_10: 1, astro_02: 8, astro_03: 2, astro_04: 3, astro_05: 3, astro_06: 4, astro_13: 4, astro_07: 5, astro_08: 6, astro_11: 6, astro_12: 6, astro_14: 6, astro_09: 7, astro_flag: 7 };
+    return { suit: SUIT[name] || 0, name, tex: bt, spec: st, mask: m.alphaMode === 'MASK', glass: /glass/.test(name), emis: /pos_lights|lights_t|screens|dials|ilit_/.test(name) ? (/ilit_/.test(name) ? 0.035 : /screens|dials/.test(name) ? 0.04 : 0.15) : 0, color: pb.baseColorFactor || [1, 1, 1, 1] };
   }));
   const nodes = [];
   for (const n of json.nodes) {
@@ -1342,7 +1393,7 @@ function drawModel(prog, j, shadowPass, glassPass) {
         if (!!mat.glass !== !!glassPass) continue;
         bindTex(prog, 'uTex', mat.tex, 7);
         if (mat.spec) { bindTex(prog, 'uSpecTex', mat.spec, 8); set(prog, 'uSpecOn', 1); } else { bindTex(prog, 'uSpecTex', model.white, 8); set(prog, 'uSpecOn', 0); }
-        set(prog, 'uEmis', mat.emis || 0); set(prog, 'uAlphaTest', mat.mask ? 1 : 0); set(prog, 'uMatColor', mat.color || [1, 1, 1, 1]);
+        set(prog, 'uEmis', mat.emis || 0); set(prog, 'uSuit', mat.suit || 0); set(prog, 'uAlphaTest', mat.mask ? 1 : 0); set(prog, 'uMatColor', mat.color || [1, 1, 1, 1]);
       } else if (mat.glass) continue;
       gl.bindVertexArray(p.vao);
       gl.drawElements(gl.TRIANGLES, p.count, p.type, 0);
@@ -1598,12 +1649,12 @@ void main(){
   float lum=dot(col,vec3(.3,.59,.11)); col=mix(vec3(lum),col,.82);
   if(uHasGeo>.5){ float gf=smoothstep(36000.,57000.,length(vW.xz)); if(gf>0.) col=mix(col, texture(uEarth, geoUVflat(vWo)).rgb, gf); }
   float spec=snowW*.35;
+  if(uFlat>.5){ col=vec3(.80); spec=.03; }   // white floor; the runway and aprons are painted on top below
   vec2 a=mod(vT+uTile*.5,uTile)-uTile*.5;
   if(uAir==1){
     for(int k=0;k<4;k++){ vec4 ap=uApr[k]; vec2 q=abs(vWo-ap.xy); if(q.x<ap.z&&q.y<ap.w){ col=texture(uConcrete, vWo/9.).rgb*vec3(.6,.6,.62)*(.9+.15*vn(vWo/30.)); spec=.2; if(fract(vWo.x/48.)<.006||fract(vWo.y/60.)<.005) col=mix(col,vec3(.7,.58,.15),.7); } }
     for(int k=0;k<3;k++){ vec4 rw=uRwy[k]; vec2 u=vec2(sin(rw.z),cos(rw.z)); vec2 p=vWo-rw.xy; vec2 a=vec2(dot(p,vec2(u.y,-u.x)), dot(p,u)); if(abs(a.x)<220.&&abs(a.y)<rw.w+300.) col=rwyPaint(a, rw.w, col, d, spec); }
-  } else if(abs(a.x)<600.&&abs(a.y)<2500.) col=airfield(a, col, d, spec);
-  if(uFlat>.5){ col=vec3(.80); spec=.03; }
+  } else if(abs(a.x)<600.&&abs(a.y)<2500.&&uFlat<.5) col=airfield(a, col, d, spec);
   vec2 TL=tLight(wp);
   vec3 sc=sunColorAt(h);
   float sh=min(min(shadowPCF(vW,N), cloudShadow(wp)), TL.x);

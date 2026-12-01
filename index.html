@@ -189,7 +189,7 @@ body:has(#menu.hidden) #showroom,body:has(#choices.hidden) #showroom{display:non
       <label class="chk"><input type="checkbox" id="bigSkyChk"> Sun and Moon at perceived size (bigger, like the eye sees them)</label>
       <div class="row"><label for="fcsSel">Flight control</label><select id="fcsSel"><option value="normal">Normal (FBW limits)</option><option value="post">Post-stall (AoA free)</option><option value="direct">Direct (no FBW)</option></select></div>
       <div class="row"><label for="unitSel">Units</label><select id="unitSel"><option value="metric">km/h · m</option><option value="imperial">kt · ft</option></select></div>
-      <label class="chk"><input type="checkbox" id="voiceChk"> Spoken radio (tower, wingmen, callouts)</label>
+      <label class="chk" hidden style="display:none"><input type="checkbox" id="voiceChk"> Spoken radio</label>
       <div class="row"><label for="ctrlSel">Controls</label><select id="ctrlSel"><option value="kbm">Keyboard + mouse joystick</option><option value="kb">Keyboard only (mouse looks)</option><option value="pad">Gamepad</option><option value="hotas">Flight stick (HOTAS)</option></select></div>
       <p class="note" id="ctrlInfo"></p>
       <div id="hotasRow" hidden>
@@ -204,28 +204,7 @@ body:has(#menu.hidden) #showroom,body:has(#choices.hidden) #showroom{display:non
     </div>
     <div class="card">
       <h2>Controls</h2>
-      <div class="keys">
-        <b>◀ ▶</b><span>Choose aircraft (menu)</span>
-        <b>W / S · A / D</b><span>Pitch · roll</span>
-        <b>Q / E</b><span>Rudder, nose-wheel steering</span>
-        <b>Shift / Z</b><span>Throttle; hold Shift at 100% to light the afterburner</span>
-        <b>G · F · B · N</b><span>Gear · flaps · speed brake · wheel brakes</span>
-        <b>Mouse / LMB · Ctrl</b><span>Virtual stick · gun · gun (keyboard)</span>
-        <b>M</b><span>Switch mouse joystick on/off</span>
-        <b>Space · 1 / 2 / Tab · T</b><span>Fire missile or drop bomb · select weapon · radar lock</span>
-        <b>V · RMB drag</b><span>Cameras · look around</span>
-        <b>L · H · Esc</b><span>Flight-control mode · help · menu</span>
-        <b>X</b><span>Engine start-up (cold starts in Realistic mode; or click the cockpit switches)</span>
-        <b>J</b><span>Flares (countermeasures)</span>
-        <b>L (on foot)</b><span>Helmet lights on/off</span>
-        <b>V (on foot)</b><span>First person (helmet view) / third person</span>
-        <b>P near a moon or planet</b><span>Autopilot: “land right here”, or pick a base (Artemis, Ares) and it lands you on the pad</span>
-        <b>Space · P · O · F</b><span>Starship: stage separation · launch autopilot on the pad · auto-dock at the ISS · plant a flag (moonwalk)</span>
-        <b>Y</b><span>Call the tower (request landing)</span>
-        <b>K</b><span>Step out as the astronaut / board again (when stopped, landed or in orbit)</span>
-        <b>5 · 6 · 7 · 8</b><span>Wingmen: attack my target · cover me · form up · engage at will</span>
-      </div>
-      <p class="note">Gamepad works too: sticks fly, triggers set throttle, A fires, B gear, Y view.</p>
+      <div class="keys"></div>
       <p class="note">P-51D: “P-51 Mustang” by ACshibu (sketchfab.com/ACshibu), CC-BY-NC-4.0. Mirage 2000: by bohmerang (sketchfab.com/bohmerang), CC-BY-NC-SA-4.0.</p>
       <p class="note">Eurofighter Typhoon and F-15E Strike Eagle: by bohmerang (sketchfab.com/bohmerang), CC-BY-NC-SA-4.0.</p>
       <p class="note">YF-23 Black Widow II and Air Force One (Boeing 747 VC-25A/B): by bohmerang (sketchfab.com/bohmerang), CC-BY-NC-SA-4.0.</p>

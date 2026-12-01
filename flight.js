@@ -516,6 +516,7 @@ class Jet {
     const lapD = sig * Math.max(0.2, 1 + 0.36 * M - 0.1 * M * M);
     const lapA = sig * Math.max(0.2, 1 + 0.52 * M - 0.155 * M * M);
     let T = dryF * d.Tmil * lapD + this.ab * (d.Tab - d.Tmil) * lapA;
+    if (this.engFrac != null && !d.rocket && !d.propPower) T *= this.engFrac;   // twin-engine jets: only the engines that are running push
     if (d.rocket) T = this.fuel > 0 ? clamp(thr, 0, 1) * d.Tmil * (1 + 0.12 * (1 - Math.min(A.sigma, 1))) : 0;
     if (d.propPower) {   // piston engine + propeller: constant power to the critical altitude, propeller efficiency collapses near Mach 0.75
       const sc = atm(d.critAlt).sigma, pw = d.propPower * clamp(thr, 0, 1) * (ALT < d.critAlt ? 1 : Math.min(1, A.sigma / sc));
