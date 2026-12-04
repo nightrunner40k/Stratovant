@@ -155,7 +155,7 @@ addEventListener('keydown', e => {
     case 'Digit5': wingOrder('attack'); break;
     case 'Digit6': wingOrder('cover'); break;
     case 'Digit7': wingOrder('form'); break;
-    case 'Digit8': wingOrder('free'); break;
+    case 'Digit8': if (!AST.on) wingOrder('free'); break;
     case 'KeyJ': if (world.playerFlares()) audio.click(); else if ((jet.flares || 0) <= 0) msg('Out of flares', '#ffb04a'); break;
     case 'KeyG': jet.gearCmd = jet.gearCmd > 0.5 ? 0 : 1; if (jet.onGround && jet.gearCmd === 0) { jet.gearCmd = 1; msg('Gear locked — weight on wheels', '#ffb04a'); } else msg(jet.gearCmd ? 'Gear down' : 'Gear up'); audio.click(); break;
     case 'KeyF': if (AST.on) { plantFlag(); break; } jet.flapCmd = jet.flapCmd >= 1 ? 0 : jet.flapCmd + 0.5; msg('Flaps ' + ['up', 'takeoff', 'landing'][jet.flapCmd * 2]); audio.click(); break;
@@ -175,7 +175,7 @@ addEventListener('keydown', e => {
     case 'KeyK': evaToggle(); break;
     case 'Backspace': mstick = [0, 0]; break;
     case 'Digit0': jet.throttle = 0; break;
-    case 'Digit9': jet.throttle = 1.1; break;
+    case 'Digit9': if (!AST.on) jet.throttle = 1.1; break;
   }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -464,6 +464,18 @@ function evaCam() {
       camPos = add(camPos, add(scl(up, (Math.cos(2 * ph) - 1) * 0.011 * m), scl(r, Math.sin(ph) * 0.007 * m))); }
     camQ = evaLookQ(dir, up);
     if (ln) camQ = qnorm(qmul(qaxis(dir, -0.24 * ln), camQ));
+    EYE = { pos: camPos.slice(), q: camQ.slice() };
+    if (CAMX && (!useOp() || AST.mode === 'space' || (CAMX === 'weapon' && !WS.out))) CAMX = null;
+    if (CAMX === 'helmet') {   // on the right side of the helmet, a little up and forward, looking where the head looks
+      const cr = qrot(camQ, [1, 0, 0]), cu = qrot(camQ, [0, 1, 0]), cf = qrot(camQ, [0, 0, -1]);
+      camPos = add(camPos, add(add(scl(cr, 0.135), scl(cu, 0.1)), scl(cf, 0.02)));
+    } else if (CAMX === 'weapon' && wpnModel) {   // clamped to the right side of the handguard, looking down the barrel
+      const A = wpnAnim(), lp = look.pitch || 0, ly = AST.fl ? look.yaw || 0 : 0;
+      const FL = ly ? M4.mul(M4.axisAngle([1, 0, 0], -lp), M4.mul(M4.axisAngle([0, 1, 0], -ly), M4.axisAngle([1, 0, 0], lp))) : M4.ident();
+      const W = M4.mul(M4.fromQT(camQ, [0, 0, 0]), M4.mul(FL, A.M)), p = M4.xf(W, [0.045, -0.035, -0.16], 1);
+      const wx = norm(M4.xf(W, [1, 0, 0], 0).slice(0, 3)), wy = norm(M4.xf(W, [0, 1, 0], 0).slice(0, 3)), wz = norm(M4.xf(W, [0, 0, 1], 0).slice(0, 3));
+      camPos = add(camPos, p.slice(0, 3)); camQ = qnorm(qFromCols(wx, wy, wz));
+    }
   }
   else { const zd = clamp(zoom, 0.25, 6); camPos = sub(add(P, scl(up, 0.6 + 1.4 * Math.min(1, zd))), scl(dir, 5.5 * zd)); if (AST.mode === 'surface') { if (AST.body) { const rv = sub(camPos, AST.body.W), h = len(rv) - AST.body.R; if (h < 1) camPos = add(AST.body.W, scl(rv, (AST.body.R + 1) / len(rv))); } else { const gh = FM.ground(camPos[0], camPos[2]) + 1; if (camPos[1] < gh) camPos[1] = gh; } }
     camQ = evaLookQ(norm(sub(add(P, scl(up, 1.2)), camPos)), up); }
@@ -556,10 +568,19 @@ function evaEntry(rel, jets) {
   // true first person: the whole body is drawn and the camera sits in the head; only the head, face and helmet are hidden.
   // (the clip box is all-enclosing: it only switches on the dark shading of the inside of the collar)
   jets.push({ M: M4.fromQT(q, rel(P)), model: charModel(), shadow: true, partM: charPartM(astroPose()), clip: fp ? [[-9, -9, -9], [9, 9, 9]] : null,
-    hide: n => (fp && n.startsWith('op_head')) || (armed ? /^op_(uarm|farm|aim)/.test(n) : useOp() && n.startsWith('op_aim')) });
+    hide: n => (fp && CAMX !== 'weapon' && n.startsWith('op_head')) || (armed ? /^op_(uarm|farm|aim)/.test(n) : useOp() && n.startsWith('op_aim')) });
 }
 function drawEvaHUD(VP) {
   const w = hud.width / DPR, h = hud.height / DPR;
+  if (CAMX && camMode === 'cockpit') {   // body-cam look: dark lens vignette, REC, clock
+    ctx.save(); const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * (CAMX === 'helmet' ? 0.42 : 0.5), w / 2, h / 2, Math.hypot(w, h) / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, CAMX === 'helmet' ? 'rgba(0,0,0,0.75)' : 'rgba(0,0,0,0.5)'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.font = '700 16px ui-monospace, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    if (Math.floor(time * 1.6) % 2 === 0) { ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.arc(30, 32, 6, 0, 7); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; const d = new Date();
+    ctx.fillText('REC  ' + (CAMX === 'helmet' ? 'HELMET CAM' : 'WEAPON CAM') + '   ' + d.toISOString().slice(0, 10) + ' ' + d.toTimeString().slice(0, 8), 44, 24);
+    ctx.restore();
+  }
   drawWeaponHUD(w, h);
   { // markers: your vehicle, the Roadster, a parked vehicle, the stranded astronaut
     const toScr = c => (c[3] <= 1e-6 ? null : [(c[0] / c[3] * 0.5 + 0.5) * w, (1 - (c[1] / c[3] * 0.5 + 0.5)) * h]);
@@ -2374,7 +2395,7 @@ const CONTROLS = [
   ['Parachute', ''],
   ['Space', 'Open the parachute (in free fall it also opens itself at 1,000 m)'], ['A / D · W', 'Steer left / right · drive forward'], ['V · right mouse drag', 'Helmet / outside view · look around (look up at the canopy)'], ['R', 'Respawn'],
   ['Rifle (operator on foot)', ''],
-  ['1 · Left mouse · Right mouse', 'Draw / holster the AR-15 · fire · aim down the sights'], ['R · F · B', 'Reload (tactical or empty) · semi / auto · flip the G33 magnifier (3×)'], ['X · Q / E · I', 'High ready · lean left / right · inspect'], ['WASD · mouse · Shift', 'Move · turn · sprint (low ready)'], ['Middle mouse (hold)', 'Free look: turn your head, body and rifle stay put'],
+  ['1 · Left mouse · Right mouse', 'Draw / holster the AR-15 · fire · aim down the sights'], ['R · F · B', 'Reload (tactical or empty) · semi / auto · flip the G33 magnifier (3×)'], ['X · Q / E · I', 'High ready · lean left / right · inspect'], ['WASD · mouse · Shift', 'Move · turn · sprint (low ready)'], ['Middle mouse (hold)', 'Free look: turn your head, body and rifle stay put'], ['8 · 9', 'Helmet cam (side of the helmet) · weapon cam (on the rail) — press again for your eyes'],
   ['On foot', ''],
   ['K', 'Climb out / board again (when stopped)'], ['WASD · mouse (click to capture)', 'Walk · turn · strafe'], ['Middle mouse (hold)', 'Free look'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
   ['Gamepad', ''],
@@ -3223,7 +3244,7 @@ function renderFrame(dt) {
   buildEffects();
   const qq = QUAL[S.quality];
   const fs = {
-    cam: { pos: camTrue, q: camQ, fov: (VPfov = (camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' ? lerp(1, WS.mag3 > 0.5 ? 0.3 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : AST.on && camMode === 'cockpit' ? 0.03 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
+    cam: { pos: camTrue, q: camQ, fov: (VPfov = (AST.on && CAMX === 'helmet' && camMode === 'cockpit' ? 104 : AST.on && CAMX === 'weapon' && camMode === 'cockpit' ? 74 : camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' && !CAMX ? lerp(1, WS.mag3 > 0.5 ? 0.3 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : AST.on && camMode === 'cockpit' ? 0.03 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
     bodies: bodiesFS, mare: mareFS, craters: cratFS, ringN: norm(m3world(VG.B, RING_GEO)),
     camTrue, camWrap: jet.orb ? [camTrue[0], camAlt, camTrue[2]] : camTrue, camAlt, camKm: scl(m3world(VG.B, VG.camECEF), 1e-3), homeDir, moonRel, sun: sunW, sunIllum: 1, jets, missiles, props,
     terrain: TER && !high && !window.__noTerr ? { cRel: [cS[0] - camTrue[0], cS[1] - camTrue[2]], cTex: [pmod(cS[0], TILE), pmod(cS[1], TILE)], cWorld: cS } : null,
@@ -4756,12 +4777,20 @@ function wpnReload() {
 }
 function wpnInspect() { if (!wpnArmed() || WS.rel >= 0 || WS.draw < 1) return; WS.insp = 0; WS.ads = Math.min(WS.ads, 0.3); }
 function wpnMagnifier() { if (!wpnArmed()) return; WS.magOn = !WS.magOn; audio.mech('flip', 0.8); msg('G33 magnifier ' + (WS.magOn ? 'in — 3×' : 'flipped to the side — 1×'), '#9fd4ff'); }
+// body cameras: 8 = helmet cam (GoPro on the side of the helmet), 9 = weapon cam (on the rifle's rail); press again to go back
+let CAMX = null, EYE = null;
+function bodyCam(k) {
+  if (k === 'weapon' && !WS.out) { msg('Weapon cam: draw the rifle first (1)', '#ffb04a'); return; }
+  CAMX = CAMX === k ? null : k; camMode = 'cockpit'; look.yaw = 0;
+  msg(CAMX === 'helmet' ? 'Helmet cam · 8 to go back' : CAMX === 'weapon' ? 'Weapon cam · 9 to go back' : 'Eyes', '#9fd4ff');
+}
 function wpnMode() { if (!wpnArmed()) return; WS.auto = !WS.auto; audio.click(); msg('Selector: ' + (WS.auto ? 'AUTO' : 'SEMI'), '#9fd4ff'); }
 // keys: captured before the flight controls so R does not respawn, I does not toggle the cockpit cursor, and so on
 addEventListener('keydown', e => {
   if (!wpnOK() || e.repeat) return;
   const c = e.code; let used = true;
   if (c === 'Digit1') wpnToggle();
+  else if (c === 'Digit8' || c === 'Digit9') bodyCam(c === 'Digit8' ? 'helmet' : 'weapon');
   else if (!WS.out) used = false;
   else if (c === 'KeyR') wpnReload();
   else if (c === 'KeyB') wpnMagnifier();
@@ -4995,7 +5024,7 @@ function wpnEntries(rel, jets) {
   if (!wpnModel || !WS.out || !AST.on || !opModel) { WVM = null; return; }
   const A = wpnAnim();
   if (camMode === 'cockpit') {   // first person: rifle and arms in front of the eye
-    const Mc = M4.fromQT(camQ, [0, 0, 0]);
+    const Mc = EYE && CAMX ? M4.fromQT(EYE.q, sub(EYE.pos, camPos)) : M4.fromQT(camQ, [0, 0, 0]);   // body cams: the rifle stays where the eyes hold it
     const lp = look.pitch || 0, ly = AST.fl ? look.yaw || 0 : 0;   // free look: the rifle stays pointing where the body faces
     const FL = ly ? M4.mul(M4.axisAngle([1, 0, 0], -lp), M4.mul(M4.axisAngle([0, 1, 0], -ly), M4.axisAngle([1, 0, 0], lp))) : M4.ident();
     WVM = M4.mul(Mc, M4.mul(FL, A.M));
@@ -5027,7 +5056,7 @@ function drawWeaponHUD(w, h) {
   if (!wpnArmed()) return;
   ctx.save();
   const fov = VPfov || 1.2, px = a => Math.tan(a) / Math.tan(fov / 2) * h / 2;
-  if (camMode === 'cockpit' && WS.ads > 0.6) {
+  if (camMode === 'cockpit' && WS.ads > 0.6 && !CAMX) {
     const a = clamp((WS.ads - 0.6) / 0.4, 0, 1); let cx = w / 2, cy = h / 2;
     if (WS.mag3 > 0.5) {   // looking through the G33
       ctx.globalAlpha = a; const rr = Math.min(w, h) * 0.36;
