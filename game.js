@@ -183,7 +183,7 @@ const fcsName = m => ({ normal: 'Normal (G/AoA limited)', post: 'Post-stall (AoA
 canvas.addEventListener('mousedown', e => {
   if (!started || paused) return;
   audio.resume();
-  if (e.button === 0) { mouseDown.l = true; if (S.mouseStick && !document.pointerLockElement) { try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { absMouse = true; }); } catch (err) { absMouse = true; } setTimeout(() => { if (!document.pointerLockElement) absMouse = true; }, 400); } }
+  if (e.button === 0) { mouseDown.l = true; if (!document.pointerLockElement) { try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { if (S.mouseStick) absMouse = true; }); } catch (err) { if (S.mouseStick) absMouse = true; } setTimeout(() => { if (!document.pointerLockElement && S.mouseStick) absMouse = true; }, 400); } }
   if (e.button === 2) mouseDown.r = true;
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown.l = false; if (e.button === 2) mouseDown.r = false; });
@@ -192,7 +192,7 @@ hud.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => {
   if (!started || paused) return;
   const locked = document.pointerLockElement === canvas;
-  const freeLook = mouseDown.r || keys.KeyC || (!S.mouseStick && locked);
+  const freeLook = mouseDown.r || keys.KeyC || ((!S.mouseStick || AST.on || EJ) && locked);   // captured mouse looks around on foot, under the parachute, or without mouse flying
   if (freeLook && (locked || mouseDown.r)) {
     look.yaw -= e.movementX * 0.004; look.pitch -= e.movementY * 0.004;
     look.pitch = clamp(look.pitch, -1.4, 1.4); look.active = true;
@@ -459,14 +459,13 @@ const SK0 = { hipL: [-0.14, 0.80, -0.09], hipR: [0.14, 0.80, -0.09], kneeL: [-0.
 const X_ = [1, 0, 0], Z_ = [0, 0, 1];
 /* playable character: the astronaut, or the operator (German soldier in Flecktarn or Multitarn) */
 let opModel = null, opMats = [], opTex = {};
-const OPSK = { hipL: [-0.101, 0.966, -0.002], hipR: [0.121, 0.966, -0.002], kneeL: [-0.11, 0.55, 0.016], kneeR: [0.131, 0.55, 0.018],
-  shL: [-0.195, 1.425, 0.032], shR: [0.222, 1.441, 0.042], elL: [-0.22, 1.174, 0.027], elR: [0.247, 1.19, 0.037] };
+const OPSK = { hipL: [-0.121,  0.966,  -0.002], hipR: [0.101,  0.966,  -0.002], kneeL: [-0.13,  0.55,  0.016], kneeR: [0.111,  0.55,  0.018], shL: [-0.215,  1.425,  0.032], shR: [0.202,  1.441,  0.042], elL: [-0.269,  1.179,  0.032], elR: [0.256,  1.195,  0.042] };
 const OP_NORM = 0.965;   // scales the 1.86 m operator (with helmet) so his eyes sit where the astronaut's do (1.6 m)
 const useOp = () => S.char === 'operator' && !!opModel;
 const charModel = () => useOp() ? opModel : astroModel;
 function charPartM(p) {
   if (!useOp()) return astroPartM(p);
-  const f = astroPartM(p, OPSK, 0.97), Sc = M4.scale([OP_NORM, OP_NORM, OP_NORM]);
+  const f = astroPartM(p, OPSK, 0.97, 0.04), Sc = M4.scale([OP_NORM, OP_NORM, OP_NORM]);
   return n => M4.mul(Sc, f(n));
 }
 function applyCamo() {   // swap the jacket and trouser colour maps between Flecktarn and Multitarn
@@ -486,11 +485,11 @@ async function loadOperator(fetchAny) {
   } catch (e) { console.warn('operator model', e); }
 }
 // pose: { hipL, hipR, kneeL, kneeR (negative = bend), shL, shR (forward swing), abL, abR (outward), elL, elR (bend), lean, dy, twist }
-function astroPartM(p, SK = SK0, bodyY = 0.8) {
+function astroPartM(p, SK = SK0, bodyY = 0.8, elZ = 0.32) {
   const body = M4.mul(M4.trans([0, p.dy || 0, 0]), M4.mul(M4.hinge([0, bodyY, 0], X_, -(p.lean || 0)), M4.hinge([0, bodyY, 0], [0, 1, 0], p.twist || 0)));
   const legM = (s) => { const hip = M4.mul(M4.trans([0, p.dy || 0, 0]), M4.hinge(SK['hip' + s], X_, p['hip' + s])); return [hip, M4.mul(hip, M4.hinge(SK['knee' + s], X_, p['knee' + s]))]; };
   const armM = (s) => { const up = M4.mul(body, M4.mul(M4.hinge(SK['sh' + s], X_, p['sh' + s]), M4.hinge(SK['sh' + s], Z_, (s === 'L' ? 1 : -1) * (p['ab' + s] || 0))));
-    return [up, M4.mul(up, M4.mul(M4.hinge(SK['el' + s], X_, p['el' + s]), M4.hinge(SK['el' + s], Z_, (s === 'L' ? 1 : -1) * 0.32)))]; };
+    return [up, M4.mul(up, M4.mul(M4.hinge(SK['el' + s], X_, p['el' + s]), M4.hinge(SK['el' + s], Z_, (s === 'L' ? 1 : -1) * elZ)))]; };
   const L = legM('L'), R_ = legM('R'), A = armM('L'), B = armM('R');
   return n => { const k = n.name.split('_')[1];
     const M = k === 'thighL' ? L[0] : k === 'shinL' ? L[1] : k === 'thighR' ? R_[0] : k === 'shinR' ? R_[1] : k === 'uarmL' ? A[0] : k === 'farmL' ? A[1] : k === 'uarmR' ? B[0] : k === 'farmR' ? B[1] : body;
@@ -2922,7 +2921,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { operator: ['/_blob/802e28cf55f23b56bccc108414154322', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { operator: ['/_blob/650161045908040df5f3c9a7ac8e07b9', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -4412,7 +4411,7 @@ canvas.addEventListener('mousedown', e => {
   if (!started || paused || e.button !== 0 || !isF22() || camMode !== 'cockpit') return;
   const s = F22C.cursor ? f22Hit(e.clientX, e.clientY) : null;
   if (s) { e.stopImmediatePropagation(); e.preventDefault(); f22Click(s.id); return; }
-  if (F22C.cursor) { e.stopImmediatePropagation(); e.preventDefault(); }
+  if (F22C.cursor) { F22C.cursor = false; F22C.hover = null; canvas.style.cursor = ''; msg('Mouse captured — press I for the cockpit cursor again', '#9fd4ff'); e.stopImmediatePropagation(); e.preventDefault(); try { canvas.requestPointerLock(); } catch (err) { } }
 }, true);
 addEventListener('mousemove', e => { if (F22C.cursor && isF22() && camMode === 'cockpit' && started && !paused) { const s = f22Hit(e.clientX, e.clientY); F22C.hover = s ? s.id : null; canvas.style.cursor = s ? 'pointer' : 'default'; } else if (F22C.hover) { F22C.hover = null; canvas.style.cursor = ''; } });
 addEventListener('keydown', e => {
