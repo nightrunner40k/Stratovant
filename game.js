@@ -1858,6 +1858,63 @@ const audio = (() => {
       s.connect(fl); fl.connect(g); g.connect(nodes.master); s.stop(t0 + dur + 0.1);
     },
     click() { A.burst(0.08, 3000, 800, 0.05); },
+    /* rifle: pre-rendered layered gunshots (several variants) through an outdoor reverb with hangar slap-backs */
+    _gun: null,
+    _gunInit() {
+      const sr = ac.sampleRate, G = A._gun = { shots: [], mech: {} };
+      const rnd = () => Math.random() * 2 - 1;
+      const shot = () => {
+        const n = Math.floor(sr * 0.32), b = ac.createBuffer(2, n, sr);
+        const L = b.getChannelData(0), Rr = b.getChannelData(1);
+        let y1 = 0, y2 = 0, ph = 0; const tw = 0.9 + Math.random() * 0.2, ring = [2650 + Math.random() * 300, 4100 + Math.random() * 400, 6300 + Math.random() * 500];
+        for (let i = 0; i < n; i++) {
+          const t = i / sr, x = rnd();
+          let v = 0;
+          if (t < 0.0016) v += (t < 0.0007 ? 1 : -0.85) * 1.15;                                   // supersonic N-wave crack
+          const a = 0.04 + 0.86 * Math.exp(-t / 0.012);                                             // blast: bright first, darker as it decays
+          y1 += a * (x - y1); y2 += 0.35 * a * (y1 - y2);
+          v += (y1 * 0.75 + y2 * 0.9) * (Math.exp(-t / 0.011) * 1.1 + Math.exp(-t / 0.055) * 0.32);
+          const f = 45 + 105 * Math.exp(-t / 0.025) * tw; ph += 2 * Math.PI * f / sr;               // low chest thump
+          v += Math.sin(ph) * 0.85 * Math.exp(-t / 0.045) * Math.min(1, t / 0.0008);
+          for (const [t0, g] of [[0.042, 0.13], [0.072, 0.1]]) if (t > t0) { const u = t - t0;     // bolt carrier back / forward
+            v += g * Math.exp(-u / 0.006) * (Math.sin(2 * Math.PI * ring[0] * u) + 0.7 * Math.sin(2 * Math.PI * ring[1] * u) + 0.4 * Math.sin(2 * Math.PI * ring[2] * u) + 0.6 * rnd() * Math.exp(-u / 0.0015)); }
+          const s_ = Math.tanh(1.5 * v) * 0.95;
+          L[i] = s_; Rr[i] = s_ * (0.96 + 0.04 * rnd());
+        }
+        return b;
+      };
+      for (let k = 0; k < 5; k++) G.shots.push(shot());
+      // reverb: open field + slap-backs off hangars and the tree line
+      const n = Math.floor(sr * 2.6), ir = ac.createBuffer(2, n, sr);
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0;
+        for (let i = 0; i < n; i++) { const t = i / sr, a = Math.max(0.015, 0.5 * Math.exp(-t / 0.35)); y += a * (rnd() - y);
+          let v = y * 0.55 * Math.exp(-t / 0.55) * Math.min(1, t / 0.012);
+          for (const [t0, g] of [[0.16 + c * 0.013, 0.55], [0.38 - c * 0.02, 0.4], [0.66 + c * 0.03, 0.26], [1.1, 0.14]]) if (t > t0 && t < t0 + 0.25) v += g * y * Math.exp(-(t - t0) / 0.05);
+          d[i] = v; } }
+      G.conv = ac.createConvolver(); G.conv.buffer = ir; G.wet = ac.createGain(); G.wet.gain.value = 0.42; G.conv.connect(G.wet); G.wet.connect(nodes.master);
+      G.dry = ac.createGain(); G.dry.gain.value = 1; G.dry.connect(nodes.master);
+      // mechanical sounds: short metallic transients with resonances
+      const mech = (parts, len) => { const nn = Math.floor(sr * len), b = ac.createBuffer(1, nn, sr), d = b.getChannelData(0);
+        for (const p of parts) for (let i = Math.floor(p.t * sr); i < nn; i++) { const u = i / sr - p.t; if (u > p.d * 6) break;
+          let v = p.n * rnd() * Math.exp(-u / (p.d * 0.3)); for (const f of p.f) v += Math.sin(2 * Math.PI * f * u) / p.f.length; d[i] += p.g * v * Math.exp(-u / p.d); }
+        return b; };
+      G.mech.magOut = mech([{ t: 0, g: 0.5, d: 0.006, n: 1, f: [3200, 5100] }, { t: 0.02, g: 0.25, d: 0.03, n: 0.6, f: [900, 1700] }], 0.25);
+      G.mech.magIn = mech([{ t: 0, g: 0.45, d: 0.01, n: 1, f: [1400, 2600] }, { t: 0.07, g: 0.7, d: 0.008, n: 1, f: [3000, 4700, 7000] }], 0.3);
+      G.mech.bolt = mech([{ t: 0, g: 0.35, d: 0.004, n: 1, f: [5200] }, { t: 0.035, g: 0.9, d: 0.012, n: 1, f: [2300, 3700, 5900] }], 0.35);
+      G.mech.dry = mech([{ t: 0, g: 0.35, d: 0.004, n: 1, f: [4300, 6100] }], 0.1);
+      G.mech.flip = mech([{ t: 0, g: 0.3, d: 0.006, n: 0.8, f: [2100, 3900] }, { t: 0.05, g: 0.35, d: 0.005, n: 1, f: [3300, 5200] }], 0.2);
+      G.mech.drop = mech([{ t: 0, g: 0.4, d: 0.02, n: 1, f: [600, 1500, 2900] }, { t: 0.09, g: 0.15, d: 0.015, n: 1, f: [900, 2200] }], 0.4);
+    },
+    gunshot(gain = 1) {
+      if (!ac) return; if (!A._gun) A._gunInit(); const G = A._gun;
+      const s = ac.createBufferSource(); s.buffer = G.shots[Math.floor(Math.random() * G.shots.length)]; s.playbackRate.value = 0.96 + Math.random() * 0.08;
+      const g = ac.createGain(); g.gain.value = gain; s.connect(g); g.connect(G.dry); g.connect(G.conv); s.start();
+    },
+    mech(name, gain = 1) {
+      if (!ac) return; if (!A._gun) A._gunInit(); const G = A._gun;
+      const s = ac.createBufferSource(); s.buffer = G.mech[name]; s.playbackRate.value = 0.95 + Math.random() * 0.1;
+      const g = ac.createGain(); g.gain.value = gain; s.connect(g); g.connect(G.dry); const w = ac.createGain(); w.gain.value = 0.15; g.connect(w); w.connect(G.conv); s.start();
+    },
     boom(gain, delay = 0) { A.burst(gain, 1800, 45, 0.9, delay); A.burst(gain * 0.85, 1500, 40, 1.1, delay + 0.13); A.burst(gain * 0.35, 220, 25, 2.4, delay + 0.05); },
     lockBeep() { A.beep(1300, 0.12, 0.05); },
     get ok() { return !!ac; }
@@ -4695,7 +4752,7 @@ function wpnReload() {
   WS.rel = 0; WS.relEmpty = !WS.chamber; WS.relDone = {}; WS.adsHold = false; WS.insp = -1;
 }
 function wpnInspect() { if (!wpnArmed() || WS.rel >= 0 || WS.draw < 1) return; WS.insp = 0; WS.ads = Math.min(WS.ads, 0.3); }
-function wpnMagnifier() { if (!wpnArmed()) return; WS.magOn = !WS.magOn; audio.burst(0.15, 2500, 700, 0.08); msg('G33 magnifier ' + (WS.magOn ? 'in — 3×' : 'flipped to the side — 1×'), '#9fd4ff'); }
+function wpnMagnifier() { if (!wpnArmed()) return; WS.magOn = !WS.magOn; audio.mech('flip', 0.8); msg('G33 magnifier ' + (WS.magOn ? 'in — 3×' : 'flipped to the side — 1×'), '#9fd4ff'); }
 function wpnMode() { if (!wpnArmed()) return; WS.auto = !WS.auto; audio.click(); msg('Selector: ' + (WS.auto ? 'AUTO' : 'SEMI'), '#9fd4ff'); }
 // keys: captured before the flight controls so R does not respawn, I does not toggle the cockpit cursor, and so on
 addEventListener('keydown', e => {
@@ -4788,7 +4845,7 @@ function wpnFire() {
   const ej = wpnPointWorld(WPP.ejection);
   spawn({ p: ej, v: add(scl(C.r, 3 + Math.random()), add(scl(C.u, 1.5 + Math.random()), scl(C.f, -0.8))), s: 0.02, g: 0.06, life: 0.9, k: 0, c: [.85, .65, .25, 1], drag: 0.2, rise: -9.8 });
   // sound: supersonic crack, muzzle blast, echo off the open field
-  audio.burst(0.9, 7000, 2600, 0.05); audio.burst(0.7, 1100, 70, 0.28); audio.burst(0.16, 1500, 280, 1.0, 0.09);
+  audio.gunshot(1);
   // recoil
   WS.kick = Math.min(1.6, WS.kick + 1); WS.kickRoll = (Math.random() - 0.5) * 2; WS.bcg = 1;
   { const Rc = WS.rec, am = ads ? 0.6 : 1;   // impulse into the recoil spring: straight back, muzzle up, a little random yaw/roll
@@ -4830,16 +4887,16 @@ function wpnStep(dt) {
   WS.kick = Math.max(0, WS.kick - dt * 9); WS.bcg = Math.max(0, WS.bcg - dt * 18); WS.flash = Math.max(0, WS.flash - dt * 30);
   for (const t of TARGETS) { t.sv += (-t.sw * 30 - t.sv * 3.5) * dt; t.sw += t.sv * dt; }
   // dropped magazines fall and stay on the ground
-  for (const m of WS.dropped) { if (m.rest) continue; m.v[1] -= 9.8 * dt; m.p = add(m.p, scl(m.v, dt)); m.q = qnorm(qmul(qaxis([1, 0, 0], m.w * dt), m.q)); const g = FM.ground(m.p[0], m.p[2]) + 0.03; if (m.p[1] < g) { m.p[1] = g; m.rest = true; audio.burst(0.12, 900, 200, 0.12); } }
+  for (const m of WS.dropped) { if (m.rest) continue; m.v[1] -= 9.8 * dt; m.p = add(m.p, scl(m.v, dt)); m.q = qnorm(qmul(qaxis([1, 0, 0], m.w * dt), m.q)); const g = FM.ground(m.p[0], m.p[2]) + 0.03; if (m.p[1] < g) { m.p[1] = g; m.rest = true; audio.mech('drop', 0.6); } }
   // inspect
   if (WS.insp >= 0) { WS.insp += dt / 3.4; if (WS.insp >= 1) WS.insp = -1; }
   // reload: tactical 2.2 s (round still chambered) or empty 2.8 s (bolt locked back, bolt release at the end)
   if (WS.rel >= 0) {
     const T = WS.relEmpty ? 2.8 : 2.2; WS.rel += dt / T; const t = WS.rel * T, D = WS.relDone;
-    if (t > 0.42 && !D.out) { D.out = true; audio.burst(0.2, 2200, 600, 0.06); const p = wpnPointWorld([WPP.magwell[0], WPP.magwell[1] - 0.12, WPP.magwell[2]]);
+    if (t > 0.42 && !D.out) { D.out = true; audio.mech('magOut'); const p = wpnPointWorld([WPP.magwell[0], WPP.magwell[1] - 0.12, WPP.magwell[2]]);
       WS.dropped.push({ p, v: [0, -1, 0], q: camQ.slice(), w: 2 + Math.random() * 2, rest: false }); if (WS.dropped.length > 12) WS.dropped.shift(); }
-    if (t > 1.25 && !D.in) { D.in = true; audio.burst(0.35, 1800, 300, 0.07); audio.burst(0.2, 3500, 1200, 0.03, 0.05); }
-    if (WS.relEmpty && t > 2.05 && !D.bolt) { D.bolt = true; audio.burst(0.45, 2600, 500, 0.08); WS.bcg = 1; }
+    if (t > 1.25 && !D.in) { D.in = true; audio.mech('magIn'); }
+    if (WS.relEmpty && t > 2.05 && !D.bolt) { D.bolt = true; audio.mech('bolt'); WS.bcg = 1; }
     if (WS.rel >= 1) { WS.rel = -1; if (WS.relEmpty) { WS.ammo = RIFLE.mag - 1; WS.chamber = true; } else { WS.ammo = RIFLE.mag; } msg('Loaded · ' + (WS.ammo + (WS.chamber ? 1 : 0)) + ' rounds', '#9fd4ff'); }
   }
   // trigger
@@ -4848,7 +4905,7 @@ function wpnStep(dt) {
     const ready = WS.draw >= 1 && WS.rel < 0 && WS.insp < 0 && WS.hr < 0.35 && WS.sprint < 0.3;
     if (ready) {
       if (WS.chamber) { wpnFire(); WS.cd = 60 / RIFLE.rpm; if (WS.ammo > 0) WS.ammo--; else WS.chamber = false; if (!WS.auto) WS.trig = false; }
-      else { audio.burst(0.15, 2500, 1500, 0.03); WS.trig = false; msg('Empty — R to reload', '#ffb04a'); }
+      else { audio.mech('dry'); WS.trig = false; msg('Empty — R to reload', '#ffb04a'); }
     }
   }
 }
