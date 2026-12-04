@@ -186,8 +186,9 @@ canvas.addEventListener('mousedown', e => {
   audio.resume();
   if (e.button === 0) { mouseDown.l = true; if (!document.pointerLockElement) { try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { if (S.mouseStick) absMouse = true; }); } catch (err) { if (S.mouseStick) absMouse = true; } setTimeout(() => { if (!document.pointerLockElement && S.mouseStick) absMouse = true; }, 400); } }
   if (e.button === 2) mouseDown.r = true;
+  if (e.button === 1) { mouseDown.m = true; e.preventDefault(); }   // middle button (scroll wheel press): free look on foot
 });
-addEventListener('mouseup', e => { if (e.button === 0) mouseDown.l = false; if (e.button === 2) mouseDown.r = false; });
+addEventListener('mouseup', e => { if (e.button === 0) mouseDown.l = false; if (e.button === 2) mouseDown.r = false; if (e.button === 1) mouseDown.m = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 hud.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => {
@@ -406,7 +407,9 @@ function evaStep(dt) {
   const k = c => keys[c] ? 1 : 0;
   const armed = WS.out && useOp() && AST.mode !== 'space';
   const mTurn = armed || (AST.mode !== 'space' && document.pointerLockElement === canvas);   // captured mouse turns the body (A/D strafe)
-  if (mTurn) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
+  if (mTurn && mouseDown.m) AST.fl = true;   // free look: the head turns, body and rifle keep facing forward
+  else if (mTurn && AST.fl) { look.yaw *= Math.exp(-dt * 12); if (Math.abs(look.yaw) < 0.003) { look.yaw = 0; AST.fl = false; } }   // let go: the view swings back
+  else if (mTurn) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
   AST.o2 = Math.max(0, AST.o2 - dt / 3600);
   if (AST.mode === 'space') {
     const up = evaUpNow(), { f, r } = evaBasis(up);
@@ -2371,9 +2374,9 @@ const CONTROLS = [
   ['Parachute', ''],
   ['Space', 'Open the parachute (in free fall it also opens itself at 1,000 m)'], ['A / D · W', 'Steer left / right · drive forward'], ['V · right mouse drag', 'Helmet / outside view · look around (look up at the canopy)'], ['R', 'Respawn'],
   ['Rifle (operator on foot)', ''],
-  ['1 · Left mouse · Right mouse', 'Draw / holster the AR-15 · fire · aim down the sights'], ['R · F · B', 'Reload (tactical or empty) · semi / auto · flip the G33 magnifier (3×)'], ['X · Q / E · I', 'High ready · lean left / right · inspect'], ['WASD · mouse · Shift', 'Move · turn · run (low ready)'],
+  ['1 · Left mouse · Right mouse', 'Draw / holster the AR-15 · fire · aim down the sights'], ['R · F · B', 'Reload (tactical or empty) · semi / auto · flip the G33 magnifier (3×)'], ['X · Q / E · I', 'High ready · lean left / right · inspect'], ['WASD · mouse · Shift', 'Move · turn · sprint (low ready)'], ['Middle mouse (hold)', 'Free look: turn your head, body and rifle stay put'],
   ['On foot', ''],
-  ['K', 'Climb out / board again (when stopped)'], ['W / S · A / D · Q / E', 'Walk · turn · side-step'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
+  ['K', 'Climb out / board again (when stopped)'], ['WASD · mouse (click to capture)', 'Walk · turn · strafe'], ['Middle mouse (hold)', 'Free look'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
   ['Gamepad', ''],
   ['Left stick · triggers', 'Fly · throttle (LB / RB rudder)'], ['A · X · B · Y', 'Missile · gun · gear · cockpit view'], ['Right stick · Start', 'Look around · menu'],
 ];
@@ -3006,7 +3009,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/fc5e2ed536e7439f367b85453c3601ae', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/3e634c249a496fa61c975116ae1da2a9', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -4734,7 +4737,7 @@ const WPP = { muzzle: [0, -0.0744, -0.394], grip: [0, -0.1927, 0.2158], foregrip
   hinge: [0.026, -0.02, 0.0982], eye: [0, 0, 0.2206], bcg: 0.085 };
 const WPN_T = [0.0221, 1.6562, -0.2956];   // weapon frame -> operator body frame (both face -Z), from the converter
 const RIFLE = { rpm: 800, mag: 30, mv: 870, spreadHip: 0.016, spreadAds: 0.0012 };
-const WS = { leanE: 0, spr: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, rec: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, out: false, draw: 0, ammo: 30, chamber: true, auto: true, ads: 0, adsHold: false, magOn: false, mag3: 0, hrOn: false, hr: 0, lean: 0, sprint: 0,
+const WS = { leanE: 0, spr: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, rec: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, out: false, draw: 0, ammo: 29, chamber: true, auto: true, ads: 0, adsHold: false, magOn: false, mag3: 0, hrOn: false, hr: 0, lean: 0, sprint: 0,
   insp: -1, rel: -1, relEmpty: false, relDone: {}, trig: false, cd: 0, kick: 0, kickRoll: 0, bcg: 0, sx: 0, sy: 0, mdx: 0, mdy: 0, hits: 0, shots: 0, dropped: [], flash: 0 };
 window.__WS = WS;
 const wpnOK = () => started && !paused && AST.on && AST.mode !== 'space';
@@ -4748,7 +4751,7 @@ function wpnToggle() {
 }
 function wpnReload() {
   if (!wpnArmed() || WS.rel >= 0 || WS.draw < 1) return;
-  if (WS.ammo >= RIFLE.mag && WS.chamber) { msg('Magazine full', '#9fd4ff'); return; }
+  if (WS.ammo >= RIFLE.mag - 1 && WS.chamber) { msg('Magazine full', '#9fd4ff'); return; }
   WS.rel = 0; WS.relEmpty = !WS.chamber; WS.relDone = {}; WS.adsHold = false; WS.insp = -1;
 }
 function wpnInspect() { if (!wpnArmed() || WS.rel >= 0 || WS.draw < 1) return; WS.insp = 0; WS.ads = Math.min(WS.ads, 0.3); }
@@ -4897,7 +4900,7 @@ function wpnStep(dt) {
       WS.dropped.push({ p, v: [0, -1, 0], q: camQ.slice(), w: 2 + Math.random() * 2, rest: false }); if (WS.dropped.length > 12) WS.dropped.shift(); }
     if (t > 1.25 && !D.in) { D.in = true; audio.mech('magIn'); }
     if (WS.relEmpty && t > 2.05 && !D.bolt) { D.bolt = true; audio.mech('bolt'); WS.bcg = 1; }
-    if (WS.rel >= 1) { WS.rel = -1; if (WS.relEmpty) { WS.ammo = RIFLE.mag - 1; WS.chamber = true; } else { WS.ammo = RIFLE.mag; } msg('Loaded · ' + (WS.ammo + (WS.chamber ? 1 : 0)) + ' rounds', '#9fd4ff'); }
+    if (WS.rel >= 1) { WS.rel = -1; WS.ammo = RIFLE.mag - 1; WS.chamber = true; msg('Loaded · ' + (WS.ammo + (WS.chamber ? 1 : 0)) + ' rounds', '#9fd4ff'); }
   }
   // trigger
   WS.cd -= dt;
@@ -4993,8 +4996,11 @@ function wpnEntries(rel, jets) {
   const A = wpnAnim();
   if (camMode === 'cockpit') {   // first person: rifle and arms in front of the eye
     const Mc = M4.fromQT(camQ, [0, 0, 0]);
-    WVM = M4.mul(Mc, A.M);
-    WS.vm = A.M;   // camera-space weapon matrix, for the holographic reticle
+    const lp = look.pitch || 0, ly = AST.fl ? look.yaw || 0 : 0;   // free look: the rifle stays pointing where the body faces
+    const FL = ly ? M4.mul(M4.axisAngle([1, 0, 0], -lp), M4.mul(M4.axisAngle([0, 1, 0], -ly), M4.axisAngle([1, 0, 0], lp))) : M4.ident();
+    WVM = M4.mul(Mc, M4.mul(FL, A.M));
+    if (window.__vmDbg) { const d = window.__vmDbg; WVM = M4.mul(Mc, M4.mul(M4.trans([d.x || 0, d.y || 0, -d.z]), M4.mul(M4.axisAngle([0, 1, 0], d.a), M4.mul(M4.axisAngle([1, 0, 0], d.p || 0), M4.mul(M4.trans([0, 0.15, 0.15]), A.M))))); }   // test hook: turn the viewmodel to inspect the hands
+    WS.vm = M4.mul(FL, A.M);   // camera-space weapon matrix, for the holographic reticle
     jets.push({ M: WVM, model: wpnModel, shadow: false, partM: wpnPartM(A) });
     const armBase = M4.mul(WVM, M4.trans(scl(WPN_T, -1)));
     jets.push({ M: armBase, model: opModel, shadow: false, hide: n => !n.startsWith('op_aimR') });
@@ -5046,7 +5052,7 @@ function drawWeaponHUD(w, h) {
   ctx.shadowBlur = 0; ctx.globalAlpha = 1;
   // ammo counter
   ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(10,14,18,0.55)'; ctx.fillRect(w - 230, h - 92, 214, 76);
-  ctx.fillStyle = '#e8f0ec'; ctx.font = '700 30px "Barlow Condensed", sans-serif'; ctx.fillText((WS.chamber ? WS.ammo + 1 : WS.ammo) + ' / ' + (RIFLE.mag + 1), w - 30, h - 52);
+  ctx.fillStyle = '#e8f0ec'; ctx.font = '700 30px "Barlow Condensed", sans-serif'; ctx.fillText((WS.chamber ? WS.ammo + 1 : WS.ammo) + ' / ' + RIFLE.mag, w - 30, h - 52);
   ctx.font = '600 14px "Barlow Condensed", sans-serif'; ctx.fillStyle = '#9fb4c4';
   ctx.fillText('AR-15 · ' + (WS.auto ? 'AUTO' : 'SEMI') + (WS.magOn ? ' · 3×' : ' · 1×') + (WS.hrOn ? ' · HIGH READY' : '') + (WS.rel >= 0 ? ' · RELOADING' : ''), w - 30, h - 28);
   ctx.restore();
