@@ -432,6 +432,8 @@ function evaStep(dt) {
   }
   const mTurn = !tp && (armed || (AST.mode !== 'space' && document.pointerLockElement === canvas));   // first person: captured mouse turns the body (A/D strafe)
   if (tp) { if (AST.fl) AST.fl = false; }
+  else if (mTurn && (WS.adsHold || WS.ads > 0.3) && WS.out && (AST.fl || look.yaw)) {   // aiming: the body and rifle swing round to where you look (no free look while aiming)
+    const st = (look.yaw || 0) * (1 - Math.exp(-dt * 18)); AST.yaw += st; look.yaw -= st; if (Math.abs(look.yaw) < 0.002) { AST.yaw += look.yaw; look.yaw = 0; AST.fl = false; } }
   else if (mTurn && mouseDown.m) AST.fl = true;   // free look: the head turns, body and rifle keep facing forward
   else if (mTurn && AST.fl) { look.yaw *= Math.exp(-dt * 12); if (Math.abs(look.yaw) < 0.003) { look.yaw = 0; AST.fl = false; } }   // let go: the view swings back
   else if (mTurn) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
@@ -3281,7 +3283,7 @@ function renderFrame(dt) {
   buildEffects();
   const qq = QUAL[S.quality];
   const fs = {
-    cam: { pos: camTrue, q: camQ, fov: (VPfov = (AST.on && CAMX === 'helmet' && camMode === 'cockpit' ? 104 : AST.on && CAMX === 'weapon' && camMode === 'cockpit' ? 74 : camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' && !CAMX ? lerp(1, WS.mag3 > 0.5 ? 0.3 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : AST.on && camMode === 'cockpit' ? 0.03 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
+    cam: { pos: camTrue, q: camQ, fov: (VPfov = (AST.on && CAMX === 'helmet' && camMode === 'cockpit' ? 104 : AST.on && CAMX === 'weapon' && camMode === 'cockpit' ? 74 : camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' && !CAMX ? lerp(1, WS.mag3 > 0.5 ? 0.36 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : AST.on && camMode === 'cockpit' ? 0.03 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
     bodies: bodiesFS, mare: mareFS, craters: cratFS, ringN: norm(m3world(VG.B, RING_GEO)),
     camTrue, camWrap: jet.orb ? [camTrue[0], camAlt, camTrue[2]] : camTrue, camAlt, camKm: scl(m3world(VG.B, VG.camECEF), 1e-3), homeDir, moonRel, sun: sunW, sunIllum: 1, jets, missiles, props,
     terrain: TER && !high && !window.__noTerr ? { cRel: [cS[0] - camTrue[0], cS[1] - camTrue[2]], cTex: [pmod(cS[0], TILE), pmod(cS[1], TILE)], cWorld: cS } : null,
@@ -4792,7 +4794,7 @@ function drawEjectHUD(w, h) {
    X high ready · Q/E lean · I inspect · F semi / auto · Shift run (low ready). First person: V. */
 let wpnModel = null, rangeModel = null, plateModel = null;
 const WPP = { muzzle: [0, -0.0744, -0.394], grip: [0, -0.1927, 0.2158], foregrip: [0, -0.1387, -0.1838], magwell: [0, -0.1327, 0.025], ejection: [0.036, -0.0787, 0.0418],
-  hinge: [0.026, -0.02, 0.0982], eye: [0, 0, 0.2206], bcg: 0.085 };
+  hinge: [0.026, -0.02, 0.0982], g33rear: [0, 0, 0.1486], eye: [0, 0, 0.2206], bcg: 0.085 };
 const WPN_T = [0.0289, 1.6562, -0.2956];   // weapon frame -> operator body frame (both face -Z), from the converter
 const RIFLE = { rpm: 800, mag: 30, mv: 870, spreadHip: 0.016, spreadAds: 0.0012 };
 const WS = { leanE: 0, spr: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, rec: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, out: false, draw: 0, ammo: 29, chamber: true, auto: true, ads: 0, adsHold: false, magOn: false, mag3: 0, hrOn: false, hr: 0, lean: 0, sprint: 0,
@@ -4988,7 +4990,7 @@ function wpnAnim() {
   const ads = easeIO(WS.ads), t = time;
   const bobA = (1 - ads * 0.85) * Math.min(1, (AST.spdS || 0) / 1.5), ph = AST.walk || 0;
   // hip vs aim offsets (camera space): aim puts the eye point on the camera
-  const hip = [0.115 - 0.01 * WS.leanE, -0.095, -0.03], aim = [0, 0, 0];
+  const hip = [0.115 - 0.01 * WS.leanE, -0.095, -0.03], aim = [0, 0, -0.05 * easeIO(WS.mag3)];   // magnifier in: a little more eye relief behind the G33
   let off = [lerp(hip[0], aim[0], ads), lerp(hip[1], aim[1], ads), lerp(hip[2], aim[2], ads)];
   // walk bob: smooth figure-8 (sideways once per stride, down twice), plus slow breathing
   const br = Math.sin(t * 1.35) * (0.0015 * (1 - ads) + 0.0004 * ads);
@@ -5050,7 +5052,6 @@ function wpnPartM(A) {
   const flip = (1 - easeIO(WS.mag3)) * Math.PI / 2;
   return n => {
     const nm = n.name;
-    if ((nm === 'w_g33' || nm === 'w_eot' || nm === 'w_sts') && camMode === 'cockpit' && WS.mag3 > 0.5 && WS.ads > 0.82) return M4.scale([0, 0, 0]);
     if (nm === 'w_mag') return A.magHide ? M4.scale([0, 0, 0]) : M4.mul(M4.trans(A.mag), n.base);
     if (nm === 'w_bcg') return M4.mul(M4.trans([0, 0, WPP.bcg * A.bcg]), n.base);
     if (nm === 'w_g33') return M4.mul(rotAbout(WPP.hinge, [0, 0, -1], flip), n.base);
@@ -5132,11 +5133,15 @@ function drawWeaponHUD(w, h) {
     // G33 magnifier in: just a 3× zoom of the normal view (no black eyepiece edge)
     // holographic reticle: projected along the sight's axis (it moves with the rifle) and only visible through the XPS3 window
     let clipped = false;
-    if (WS.vm && !(WS.mag3 > 0.5)) {
+    if (WS.vm) {
       const k = h / 2 / Math.tan(fov / 2), scr = v => v[2] < -1e-4 ? [w / 2 + v[0] / -v[2] * k, h / 2 - v[1] / -v[2] * k] : null;
       const d = M4.xf(WS.vm, [0, 0, -1], 0), c = scr(d); if (c) { cx = c[0]; cy = c[1]; }
+      if (WS.mag3 > 0.5) {   // through the G33: the reticle shows inside its eyepiece lens
+        const c0 = scr(M4.xf(WS.vm, WPP.g33rear, 1)), c1 = scr(M4.xf(WS.vm, add(WPP.g33rear, [0.0165, 0, 0]), 1));
+        if (c0 && c1) { ctx.save(); clipped = true; ctx.beginPath(); ctx.arc(c0[0], c0[1], Math.hypot(c1[0] - c0[0], c1[1] - c0[1]), 0, 7); ctx.clip(); }
+      }
       const q = [[-0.0165, -0.0137], [0.0165, -0.0137], [0.0165, 0.0137], [-0.0165, 0.0137]].map(([x, y]) => scr(M4.xf(WS.vm, [x, y, 0], 1)));
-      if (q.every(Boolean)) { ctx.save(); clipped = true; ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (const v of q.slice(1)) ctx.lineTo(v[0], v[1]); ctx.closePath(); ctx.clip(); }
+      if (!(WS.mag3 > 0.5) && q.every(Boolean)) { ctx.save(); clipped = true; ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (const v of q.slice(1)) ctx.lineTo(v[0], v[1]); ctx.closePath(); ctx.clip(); }
     }
     ctx.globalAlpha = a; ctx.strokeStyle = ctx.fillStyle = 'rgba(255,45,40,0.95)'; ctx.shadowColor = 'rgba(255,40,30,0.9)'; ctx.shadowBlur = 6;
     const R = px(34 / 60 * D2R), dot = Math.max(1.6, px(0.5 / 60 * D2R));
