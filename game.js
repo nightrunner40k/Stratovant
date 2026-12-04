@@ -544,17 +544,16 @@ function astroPose() {   // blends idle, walk, run, low-gravity lope, airborne a
 }
 const PILOT = { hipL: 1.5, hipR: 1.5, kneeL: -1.25, kneeR: -1.25, shL: 0.85, shR: 0.95, abL: 0.0, abR: 0.0, elL: 0.75, elR: 0.6, lean: -0.05, dy: 0 };
 const SEATED = { hipL: 1.45, hipR: 1.45, kneeL: -1.35, kneeR: -1.35, shL: 0.75, shR: 0.35, abL: 0.05, abR: 0.6, elL: 0.6, elR: 0.25, lean: -0.08, dy: 0 };
-const fpLegs = f => n => /_(thigh|shin)[LR]_/.test(n.name) ? M4.mul(M4.trans([0, 0, -0.3]), f(n)) : f(n);   // first person: legs drawn a little forward so they show past the chest rig
 function evaEntry(rel, jets) {
   if (!AST.on || !astroModel) return;
   const fp = camMode === 'cockpit';
-  if (fp && AST.mode === 'space') return;
+  if (fp && (AST.mode === 'space' || !useOp())) return;   // the astronaut's helmet view shows no body
   const P = evaWorld(), q = evaQuat();
   const armed = WS.out && useOp() && wpnModel;
-  // first person: your legs and boots are drawn (a little forward), so looking down shows them
-  const Pd = P;
-  jets.push({ M: M4.fromQT(q, rel(Pd)), model: charModel(), shadow: true, partM: fp ? fpLegs(charPartM(astroPose())) : charPartM(astroPose()), clip: fp ? [[-9, -9, -9], [9, useOp() ? 0.74 : 0.7, 9]] : null,   // first person: legs and boots
-    hide: fp ? (n => !/_(thigh|shin)[LR]_/.test(n)) : armed ? (n => /^op_(uarm|farm|aim)/.test(n)) : (useOp() ? (n => n.startsWith('op_aim')) : undefined) });
+  // true first person: the whole body is drawn and the camera sits in the head; only the head, face and helmet are hidden.
+  // (the clip box is all-enclosing: it only switches on the dark shading of the inside of the collar)
+  jets.push({ M: M4.fromQT(q, rel(P)), model: charModel(), shadow: true, partM: charPartM(astroPose()), clip: fp ? [[-9, -9, -9], [9, 9, 9]] : null,
+    hide: n => (fp && n.startsWith('op_head')) || (armed ? /^op_(uarm|farm|aim)/.test(n) : useOp() && n.startsWith('op_aim')) });
 }
 function drawEvaHUD(VP) {
   const w = hud.width / DPR, h = hud.height / DPR;
@@ -2950,7 +2949,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/78d71bd236e724026574063c3eba6eec', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/fc5e2ed536e7439f367b85453c3601ae', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -3164,7 +3163,7 @@ function renderFrame(dt) {
   buildEffects();
   const qq = QUAL[S.quality];
   const fs = {
-    cam: { pos: camTrue, q: camQ, fov: (VPfov = (camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' ? lerp(1, WS.mag3 > 0.5 ? 0.3 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
+    cam: { pos: camTrue, q: camQ, fov: (VPfov = (camMode === 'cockpit' ? 78 : 62) * D2R * Math.min(zoom, 1.6) * (WS.out && AST.on && camMode === 'cockpit' ? lerp(1, WS.mag3 > 0.5 ? 0.3 : 0.82, easeIO(WS.ads)) : 1)), near: WS.out && AST.on && camMode === 'cockpit' ? 0.015 : AST.on && camMode === 'cockpit' ? 0.03 : camMode === 'cockpit' ? 0.08 : camMount(camMode) ? 0.12 : Math.max(0.5, plane.chase[0] * zoom * 0.004) },
     bodies: bodiesFS, mare: mareFS, craters: cratFS, ringN: norm(m3world(VG.B, RING_GEO)),
     camTrue, camWrap: jet.orb ? [camTrue[0], camAlt, camTrue[2]] : camTrue, camAlt, camKm: scl(m3world(VG.B, VG.camECEF), 1e-3), homeDir, moonRel, sun: sunW, sunIllum: 1, jets, missiles, props,
     terrain: TER && !high && !window.__noTerr ? { cRel: [cS[0] - camTrue[0], cS[1] - camTrue[2]], cTex: [pmod(cS[0], TILE), pmod(cS[1], TILE)], cWorld: cS } : null,
