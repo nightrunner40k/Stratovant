@@ -269,7 +269,7 @@ function readInput(dt) {
   } else thrHold = 0;
   if (dn) jet.throttle = Math.max(0, jet.throttle - dt * 0.5);
   if (!jet.d.hasAB && !jet.d.rocket && jet.throttle > 1) jet.throttle = 1;   // no afterburner on this aircraft
-  const holdLook = (AST.on || EJ) && document.pointerLockElement === canvas;   // on foot / under the chute the captured mouse aims: the view stays where it is put
+  const holdLook = (AST.on || EJ) && (document.pointerLockElement === canvas || (AST.on && camMode !== 'cockpit'));   // on foot / under the chute the captured mouse aims: the view stays where it is put
   if (!(mouseDown.r || keys.KeyC) && !holdLook && look.active && !padLooking()) { look.yaw *= Math.exp(-dt * 6); look.pitch *= Math.exp(-dt * 6); if (Math.abs(look.yaw) + Math.abs(look.pitch) < 0.002) { look.yaw = look.pitch = 0; look.active = false; } }
 }
 const padPrev = {};
@@ -396,9 +396,9 @@ function evaToggle() {
   msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : (useOp() && !AST.body ? 'On foot' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground'))  + ' — WASD + mouse (click to capture), Space jump, Shift run · K to board', '#9fe0a0');
   audio.click();
 }
-function evaBasis(up) {   // forward/right along the surface from the astronaut's heading
+function evaBasis(up, yaw = AST.yaw) {   // forward/right along the surface from the astronaut's heading (or another yaw)
   let ref = AST.fwd0 || [0, 0, -1]; ref = sub(ref, scl(up, dot(ref, up))); if (len(ref) < 1e-3) ref = cross(up, [1, 0, 0]); ref = norm(ref);
-  const rt0 = cross(ref, up), c = Math.cos(AST.yaw), s = Math.sin(AST.yaw);
+  const rt0 = cross(ref, up), c = Math.cos(yaw), s = Math.sin(yaw);
   const f = norm(add(scl(ref, c), scl(rt0, -s))), r = cross(f, up);
   return { f, r };
 }
@@ -406,8 +406,17 @@ function evaUpNow() { return AST.mode === 'space' ? qrot(jet.q, [0, 1, 0]) : eva
 function evaStep(dt) {
   const k = c => keys[c] ? 1 : 0;
   const armed = WS.out && useOp() && AST.mode !== 'space';
-  const mTurn = armed || (AST.mode !== 'space' && document.pointerLockElement === canvas);   // captured mouse turns the body (A/D strafe)
-  if (mTurn && mouseDown.m) AST.fl = true;   // free look: the head turns, body and rifle keep facing forward
+  const tp = camMode !== 'cockpit' && AST.mode !== 'space';   // third person: camera-relative movement, the character turns to face where he goes
+  let tpMv = null;
+  if (tp) {
+    const H = AST.yaw + (look.yaw || 0), fi = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), si = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
+    const tgt = armed ? H : (fi || si) ? H + Math.atan2(-si, fi) : null;
+    if (tgt != null) { let dYaw = tgt - AST.yaw; dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw)); const st = dYaw * (1 - Math.exp(-dt * (armed ? 16 : 11))); AST.yaw += st; look.yaw -= st; }
+    const upN = evaUpNow(), B = evaBasis(upN, H); tpMv = add(scl(B.f, fi), scl(B.r, si));
+  }
+  const mTurn = !tp && (armed || (AST.mode !== 'space' && document.pointerLockElement === canvas));   // first person: captured mouse turns the body (A/D strafe)
+  if (tp) { if (AST.fl) AST.fl = false; }
+  else if (mTurn && mouseDown.m) AST.fl = true;   // free look: the head turns, body and rifle keep facing forward
   else if (mTurn && AST.fl) { look.yaw *= Math.exp(-dt * 12); if (Math.abs(look.yaw) < 0.003) { look.yaw = 0; AST.fl = false; } }   // let go: the view swings back
   else if (mTurn) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
   AST.o2 = Math.max(0, AST.o2 - dt / 3600);
@@ -424,7 +433,7 @@ function evaStep(dt) {
   const prevPos = AST.pos.slice();
   const E = evaUp(AST.pos), up = E.up, { f, r } = evaBasis(up);
   const run = k('ShiftLeft') ? (E.g > 5 ? 3.1 : 2.4) : 1;   // walk 1.9 m/s, sprint ~5.9 m/s on Earth
-  const mv = add(scl(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')), scl(r, mTurn ? k('KeyD') - k('KeyA') : k('KeyE') - k('KeyQ')));
+  const mv = tpMv || add(scl(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')), scl(r, mTurn ? k('KeyD') - k('KeyA') : k('KeyE') - k('KeyQ')));
   const spd = (E.g > 5 ? 1.9 : 1.55) * run * (armed ? (WS.ads > 0.5 ? 0.6 : 0.95) : 1);
   const vUp = dot(AST.vel, up), vTan = sub(AST.vel, scl(up, vUp));
   const want = len(mv) ? scl(norm(mv), spd) : [0, 0, 0];
@@ -459,7 +468,12 @@ function evaCam() {
   if (camMode === 'cockpit') {
     const armed = WS.out && useOp(), ln = armed ? WS.leanE : 0;
     camPos = add(add(P, scl(up, useOp() ? 1.598 - 0.04 * Math.abs(ln) : 1.62)), scl(r, 0.3 * ln));
-    if (useOp()) camPos = add(camPos, scl(f, 0.07));
+    if (useOp()) {   // the eyes ride on the animated body (run lean, bob, twist), so the camera never ends up inside the chest
+      const B = astroPartM(astroPose(), OPSK, 0.97, 0.04)({ name: 'op_body_0', base: M4.ident() });
+      const e = M4.xf(B, [0.02, 1.656, -0.075], 1), e0 = [0.02, 1.656, -0.075];
+      const d = scl(sub(e.slice(0, 3), e0), OP_NORM);   // how far the pose moved the eyes (model frame: x right, y up, -z forward)
+      camPos = add(camPos, add(add(scl(r, d[0]), scl(up, d[1])), scl(f, 0.07 - d[2])));
+    }
     if (AST.mode !== 'space') { const ph = AST.walk || 0, m = Math.min(1.3, (AST.spdS || 0) / 2.2) * (AST.grounded ? 1 : 0) * (1 - 0.7 * easeIO(WS.ads || 0));   // head bob
       camPos = add(camPos, add(scl(up, (Math.cos(2 * ph) - 1) * 0.011 * m), scl(r, Math.sin(ph) * 0.007 * m))); }
     camQ = evaLookQ(dir, up);
@@ -3030,7 +3044,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/3e634c249a496fa61c975116ae1da2a9', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/3fa4f2bd0b721af68772bd16ddf2f27e', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
