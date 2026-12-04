@@ -393,6 +393,7 @@ function evaToggle() {
   else if (landed) { AST.mode = 'surface'; AST.body = lowBody; const p = add(jet.pos, side), n = norm(sub(p, lowBody.W)); AST.pos = add(lowBody.W, scl(n, lowBody.R)); }
   else { AST.mode = 'space'; AST.body = null; AST.rel = add(scl(qrot(jet.q, [0, 1, 0]), 4), scl(side, 0.4)); }
   jet.throttle = 0; jet.brake = 1; jet.ab = 0;
+  if (useOp() && AST.mode !== 'space') msgs.length = 0;   // the jet's hints are not needed on foot
   msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : (useOp() && !AST.body ? 'On foot' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground'))  + ' — WASD + mouse (click to capture), Space jump, Shift run · K to board', '#9fe0a0');
   audio.click();
 }
@@ -607,18 +608,24 @@ function drawEvaHUD(VP) {
     if (STRAND && STRAND.held && STA.pos && !jet.orb) { const pr = sub(staPort(), jet.pos); pr[0] = wrapDx(pr[0]); mk(add(jet.pos, pr), 'STATION AIRLOCK', 'rgba(120,255,160,0.95)'); }
   }
   ctx.save(); ctx.shadowBlur = 0; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(8,14,20,0.6)'; roundRect(16, h - 220, 320, 132, 10); ctx.fill();
-  ctx.fillStyle = '#e8f1ec'; ctx.font = '700 18px "Barlow Condensed", sans-serif';
-  ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? 'OPERATOR · ' : 'EVA · ') + (AST.mode === 'space' ? 'JETPACK' : AST.body ? (AST.body.name === 'Moon' ? 'LUNAR SURFACE' : AST.body.name.toUpperCase() + ' SURFACE') : 'ON FOOT'), 30, h - 198);
-  ctx.font = '500 15px "Barlow Condensed", sans-serif';
-  const P = evaWorld(), d = len(sub(P, jet.pos)), E = AST.mode === 'space' ? null : evaUp(AST.pos);
-  ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? '' : 'O₂ ' + Math.round(AST.o2 * 100) + '% · ') + (E ? (E.g / 9.81).toFixed(2) + ' g' : 'zero g') + ' · ' + (AST.mode === 'space' ? 'drift ' : 'speed ') + len(AST.vel).toFixed(1) + ' m/s', 30, h - 174);
-  ctx.fillText(plane.label + ' ' + Math.round(d) + ' m' + (d < evaReach() ? ' · press K to board' : ''), 30, h - 152);
-  ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif';
-  ctx.fillText(AST.mode === 'space' ? 'W/S fwd/back · Q/E side · Space/Shift up/down · A/D turn' : WS.out ? 'WASD move · mouse aim · Q/E lean · Shift sprint · 1 holster' : (document.pointerLockElement === canvas ? 'WASD move · mouse look · Space jump · Shift sprint' : 'W/S walk · A/D turn · Q/E side-step · Space jump · Shift run · click to capture mouse') + (useOp() ? ' · 1 rifle' : ''), 30, h - 128);
-  ctx.fillText('V first / third person · K board' + (AST.body && (AST.body === BODIES[0] || AST.body === BODIES[3]) ? ' · F plant a flag' : ''), 30, h - 108);
-  { const K = STORM.k * STORM.zone; if (K > 0.15) { ctx.fillStyle = '#ffb04a'; ctx.font = '700 16px "Barlow Condensed", sans-serif'; ctx.fillText('DUST STORM · visibility ' + Math.round(90 + 1400 * (1 - K)) + ' m', 30, h - 286); } }
-  ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif'; ctx.fillText('L helmet lights: ' + (helmetLampOn() ? 'ON' : 'off'), 236, h - 128 - 70 + 0);
+  const opGround = useOp() && AST.mode !== 'space' && !AST.body;   // the operator on Earth: no info panel, just a prompt near the aircraft
+  if (opGround) {
+    const d0 = len(sub(evaWorld(), jet.pos));
+    if (d0 < evaReach()) { const t = 'K · board ' + plane.label; ctx.font = '600 16px "Barlow Condensed", sans-serif'; const tw = ctx.measureText(t).width + 28; ctx.fillStyle = 'rgba(8,14,20,0.55)'; roundRect(w / 2 - tw / 2, h - 120, tw, 30, 8); ctx.fill(); ctx.fillStyle = '#e8f1ec'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, w / 2, h - 105); ctx.textAlign = 'left'; }
+  } else {
+    ctx.fillStyle = 'rgba(8,14,20,0.6)'; roundRect(16, h - 220, 320, 132, 10); ctx.fill();
+    ctx.fillStyle = '#e8f1ec'; ctx.font = '700 18px "Barlow Condensed", sans-serif';
+    ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? 'OPERATOR · ' : 'EVA · ') + (AST.mode === 'space' ? 'JETPACK' : AST.body ? (AST.body.name === 'Moon' ? 'LUNAR SURFACE' : AST.body.name.toUpperCase() + ' SURFACE') : 'ON FOOT'), 30, h - 198);
+    ctx.font = '500 15px "Barlow Condensed", sans-serif';
+    const P = evaWorld(), d = len(sub(P, jet.pos)), E = AST.mode === 'space' ? null : evaUp(AST.pos);
+    ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? '' : 'O₂ ' + Math.round(AST.o2 * 100) + '% · ') + (E ? (E.g / 9.81).toFixed(2) + ' g' : 'zero g') + ' · ' + (AST.mode === 'space' ? 'drift ' : 'speed ') + len(AST.vel).toFixed(1) + ' m/s', 30, h - 174);
+    ctx.fillText(plane.label + ' ' + Math.round(d) + ' m' + (d < evaReach() ? ' · press K to board' : ''), 30, h - 152);
+    ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif';
+    ctx.fillText(AST.mode === 'space' ? 'W/S fwd/back · Q/E side · Space/Shift up/down · A/D turn' : WS.out ? 'WASD move · mouse aim · Q/E lean · Shift sprint · 1 holster' : (document.pointerLockElement === canvas ? 'WASD move · mouse look · Space jump · Shift sprint' : 'W/S walk · A/D turn · Q/E side-step · Space jump · Shift run · click to capture mouse') + (useOp() ? ' · 1 rifle' : ''), 30, h - 128);
+    ctx.fillText('V first / third person · K board' + (AST.body && (AST.body === BODIES[0] || AST.body === BODIES[3]) ? ' · F plant a flag' : ''), 30, h - 108);
+    { const K = STORM.k * STORM.zone; if (K > 0.15) { ctx.fillStyle = '#ffb04a'; ctx.font = '700 16px "Barlow Condensed", sans-serif'; ctx.fillText('DUST STORM · visibility ' + Math.round(90 + 1400 * (1 - K)) + ' m', 30, h - 286); } }
+    ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif'; ctx.fillText('L helmet lights: ' + (helmetLampOn() ? 'ON' : 'off'), 236, h - 128 - 70 + 0);
+  }
   if (AST.inside) { ctx.fillStyle = '#9fe0a0'; ctx.font = '600 15px "Barlow Condensed", sans-serif'; ctx.fillText('Inside ' + AST.inside + ' · pressurised · O₂ refilling', 30, h - 262); }
   const sites = [].concat(MOONF && AST.body === BODIES[0] ? MOONF.sites : [], MARSF && AST.body === BODIES[3] ? MARSF.sites : []);
   let best = null, bd = 1e12; for (const s of sites) { const dd = len(sub(s.W, P)); if (dd < bd) { bd = dd; best = s; } }
