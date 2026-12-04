@@ -521,6 +521,7 @@ const X_ = [1, 0, 0], Z_ = [0, 0, 1];
 /* playable character: the astronaut, or the operator (German soldier in Flecktarn or Multitarn) */
 let opModel = null, opMats = [], opTex = {};
 const OPSK = { hipL: [-0.114, 0.966, -0.002], hipR: [0.108, 0.966, -0.002], kneeL: [-0.123, 0.55, 0.016], kneeR: [0.118, 0.55, 0.018], shL: [-0.208, 1.425, 0.032], shR: [0.208, 1.441, 0.042], elL: [-0.306, 1.193, 0.025], elR: [0.306, 1.209, 0.035] };
+const OPSK_WR = { L: [-0.364, 0.899, -0.022], R: [0.365, 0.916, -0.012] };   // wrists in the rest pose (for arm IK)
 const OP_NORM = 0.965;   // scales the 1.86 m operator (with helmet) so his eyes sit where the astronaut's do (1.6 m)
 const useOp = () => S.char === 'operator' && !!opModel;
 const charModel = () => useOp() ? opModel : astroModel;
@@ -3066,7 +3067,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/945818b40e9098ffb77327fb2e3be176', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/66df3d33dcdb023de9d5e32e127b07de', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -4909,7 +4910,8 @@ function wpnFire() {
   // tracer every 5th round, muzzle flash, brass
   WS.shots++;
   if (WS.shots % 5 === 0) spawn({ p: add(muzzle, scl(dir, 2)), v: scl(dir, 700), s: 0.08, g: 0.1, life: Math.min(1, (Math.min(best, gd) - 2) / 700), k: 1, c: [1, .55, .25, 1], drag: 1 });
-  WS.flash = 1;
+  WS.flash = 1; WS.flashT = time; WS.flashFr = 0; WS.flashS = [Math.random(), Math.random(), Math.random()];
+  { const mz = wpnMuzzleWorld(); for (let i = 0; i < 2; i++) spawn({ p: add(mz, scl(dir, 0.1 + i * 0.1)), v: add(scl(dir, 1.2 + Math.random()), [(Math.random() - .5) * 0.4, 0.3 + Math.random() * 0.3, (Math.random() - .5) * 0.4]), s: 0.05, g: 0.5, life: 1.0 + Math.random() * 0.6, k: 0, c: [.72, .72, .7, .22], drag: 2.5, rise: 0.25 }); }   // gun smoke
   const ej = wpnPointWorld(WPP.ejection);
   spawn({ p: ej, v: add(scl(C.r, 3 + Math.random()), add(scl(C.u, 1.5 + Math.random()), scl(C.f, -0.8))), s: 0.02, g: 0.06, life: 0.9, k: 0, c: [.85, .65, .25, 1], drag: 0.2, rise: -9.8 });
   // sound: supersonic crack, muzzle blast, echo off the open field
@@ -5080,12 +5082,45 @@ function wpnEntries(rel, jets) {
     WVM = M4.mul(M4.trans(sub(camPos, camPos)), Mw);
     jets.push({ M: Mw, model: wpnModel, shadow: true, partM: wpnPartM(A) });
     jets.push({ M: M4.mul(B, lift), model: opModel, shadow: true, hide: n => !n.startsWith('op_aimR') });
-    jets.push({ M: M4.mul(B, M4.mul(lift, M4.mul(M4.trans(WPN_T), M4.mul(A.armL, M4.trans(scl(WPN_T, -1)))))), model: opModel, shadow: true, hide: n => !n.startsWith('op_aimL') });
+    const dL = [A.armL[12], A.armL[13], A.armL[14]];
+    if (len(dL) < 0.03) jets.push({ M: M4.mul(B, M4.mul(lift, M4.mul(M4.trans(WPN_T), M4.mul(A.armL, M4.trans(scl(WPN_T, -1)))))), model: opModel, shadow: true, hide: n => !n.startsWith('op_aimL') });
+    else {   // reloading: the left hand leaves the rifle, so the real arm bends at shoulder and elbow to reach it (two-hinge IK) instead of floating as one piece
+      const T = M4.xf(M4.mul(body, lift), add(add(WPN_T, WPP.foregrip), add(dL, [-0.05, -0.01, 0.06])), 1).slice(0, 3);
+      const ik = WS.ikL || (WS.ikL = { shL: 0.9, abL: 0.2, elL: 1.4 });
+      const fk = (v) => { const pp = Object.assign({}, pose, v); return M4.xf(astroPartM(pp, OPSK, 0.97, 0.04)({ name: 'op_farmL_0', base: M4.ident() }), OPSK_WR.L, 1).slice(0, 3); };
+      const err = v => { const w = fk(v); return len(sub(w, T)); };
+      for (let it = 0; it < 6; it++) for (const key of ['shL', 'abL', 'elL']) {
+        const e0 = err(ik), h = 0.02, o = Object.assign({}, ik); o[key] += h; const g = (err(o) - e0) / h;
+        ik[key] = clamp(ik[key] - g * Math.min(0.6, e0 * 3), key === 'elL' ? 0.05 : -1.2, key === 'shL' ? 2.6 : key === 'abL' ? 1.2 : 2.5);
+      }
+      const poseIK = Object.assign({}, pose, ik);
+      jets.push({ M: M4.mul(M4.fromQT(q, rel(P)), Sc), model: opModel, shadow: true, partM: n => astroPartM(poseIK, OPSK, 0.97, 0.04)(n), hide: n => !/^op_(uarmL|farmL)_/.test(n) });
+    }
   }
 }
 function wpnBillboards() {
-  if (WS.flash > 0 && WVM) { const m = wpnMuzzleWorld(), f = qrot(camQ, [0, 0, -1]);
-    billboard(add(m, scl(f, 0.05)), 0.12 + 0.1 * Math.random(), [1, .75, .4, WS.flash], 1, Math.random() * 6); billboard(add(m, scl(f, 0.15)), 0.08, [1, .6, .3, WS.flash * 0.7], 1, Math.random() * 6); }
+  // muzzle flash: ~60 ms (always at least 2 frames), a bright core, a flame cone along the bore and side jets out of the brake's ports
+  const age = time - (WS.flashT == null ? -9 : WS.flashT);
+  if (WVM && (age < 0.065 || (WS.flashFr || 0) < 2) && age < 0.2) {
+    WS.flashFr = (WS.flashFr || 0) + 1;
+    const ag = Math.max(0, age), a = Math.max(0.35, Math.exp(-ag / 0.028)), m = wpnMuzzleWorld(), S_ = WS.flashS || [0.5, 0.5, 0.5];
+    const f = norm(M4.xf(WVM, [0, 0, -1], 0).slice(0, 3)), rt = norm(M4.xf(WVM, [1, 0, 0], 0).slice(0, 3)), upv = norm(M4.xf(WVM, [0, 1, 0], 0).slice(0, 3));
+    const sz = 0.8 + 0.45 * S_[0], R_ = (k) => { const x = Math.sin((k + 1) * 12.9898 + S_[1] * 78.233) * 43758.5453; return x - Math.floor(x); };   // stable per-shot randomness
+    // a streak of small hot dots: reads as a thin flame tongue, not a round blob
+    const streak = (p0, d, L, s0, s1, c0, c1, n) => { for (let i = 0; i < n; i++) { const u = i / (n - 1); billboard(add(p0, scl(d, L * u)), s0 + (s1 - s0) * u, [c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, a * (1 - 0.7 * u)], 1, u * 3); } };
+    billboard(add(m, scl(f, 0.01)), 0.06 * sz, [1, .6, .3, a * 0.12], 1, 0);                                  // faint glow
+    billboard(add(m, scl(f, 0.015)), 0.028 * sz, [1, .95, .8, a], 1, 0);                                    // white-hot core
+    // forward flame tongue (slightly bent, different every shot)
+    const bend = add(scl(rt, (R_(1) - 0.5) * 0.25), scl(upv, (R_(2) - 0.5) * 0.25));
+    streak(add(m, scl(f, 0.02)), norm(add(f, bend)), 0.17 * sz * (0.7 + 0.6 * R_(3)), 0.026 * sz, 0.006, [1, .9, .6], [1, .45, .15], 14);
+    // star petals around the muzzle, in the plane across the bore
+    const np_ = 4 + Math.floor(R_(4) * 3);
+    for (let k = 0; k < np_; k++) { const ang = (k / np_) * 6.283 + R_(5) * 6.283 + (R_(10 + k) - 0.5) * 0.6, dir = norm(add(scl(add(scl(rt, Math.cos(ang)), scl(upv, Math.sin(ang))), 1), scl(f, 0.45)));
+      streak(add(m, scl(f, 0.02)), dir, (0.04 + 0.06 * R_(20 + k)) * sz, 0.014 * sz, 0.004, [1, .85, .5], [1, .4, .12], 7); }
+    // muzzle brake: jets out of the side ports (three per side), angled slightly forward
+    for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) { const base = add(m, scl(f, -0.012 - q * 0.012)), dir = norm(add(scl(rt, sd), add(scl(f, 0.25), scl(upv, (R_(30 + q) - 0.5) * 0.3))));
+      streak(base, dir, (0.05 + 0.04 * R_(40 + q + (sd > 0 ? 3 : 0))) * sz, 0.012 * sz, 0.003, [1, .8, .45], [1, .35, .1], 6); }
+  }
 }
 // holographic reticle (68 MOA ring + 1 MOA dot), seen through the XPS3 window; with the magnifier in, an eyepiece vignette
 function drawWeaponHUD(w, h) {
