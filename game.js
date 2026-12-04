@@ -390,7 +390,7 @@ function evaToggle() {
   else if (landed) { AST.mode = 'surface'; AST.body = lowBody; const p = add(jet.pos, side), n = norm(sub(p, lowBody.W)); AST.pos = add(lowBody.W, scl(n, lowBody.R)); }
   else { AST.mode = 'space'; AST.body = null; AST.rel = add(scl(qrot(jet.q, [0, 1, 0]), 4), scl(side, 0.4)); }
   jet.throttle = 0; jet.brake = 1; jet.ab = 0;
-  msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground') + ' — W/S walk, A/D turn, Space jump, Shift run · K to board', '#9fe0a0');
+  msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : (useOp() && !AST.body ? 'On foot' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground'))  + ' — W/S walk, A/D turn, Space jump, Shift run · K to board', '#9fe0a0');
   audio.click();
 }
 function evaBasis(up) {   // forward/right along the surface from the astronaut's heading
@@ -454,12 +454,40 @@ function evaCam() {
     camQ = evaLookQ(norm(sub(add(P, scl(up, 1.2)), camPos)), up); }
 }
 /* astronaut skeleton: hips, knees, shoulders and elbows (metres, model space; the model faces -Z, its "L" limbs are at -x) */
-const SK = { hipL: [-0.14, 0.80, -0.09], hipR: [0.14, 0.80, -0.09], kneeL: [-0.18, 0.40, -0.11], kneeR: [0.18, 0.40, -0.11],
+const SK0 = { hipL: [-0.14, 0.80, -0.09], hipR: [0.14, 0.80, -0.09], kneeL: [-0.18, 0.40, -0.11], kneeR: [0.18, 0.40, -0.11],
   shL: [-0.43, 1.36, -0.12], shR: [0.43, 1.36, -0.12], elL: [-0.47, 1.05, -0.15], elR: [0.47, 1.05, -0.15] };
 const X_ = [1, 0, 0], Z_ = [0, 0, 1];
+/* playable character: the astronaut, or the operator (German soldier in Flecktarn or Multitarn) */
+let opModel = null, opMats = [], opTex = {};
+const OPSK = { hipL: [-0.101, 0.966, -0.002], hipR: [0.121, 0.966, -0.002], kneeL: [-0.11, 0.55, 0.016], kneeR: [0.131, 0.55, 0.018],
+  shL: [-0.195, 1.425, 0.032], shR: [0.222, 1.441, 0.042], elL: [-0.22, 1.174, 0.027], elR: [0.247, 1.19, 0.037] };
+const OP_NORM = 0.965;   // scales the 1.86 m operator (with helmet) so his eyes sit where the astronaut's do (1.6 m)
+const useOp = () => S.char === 'operator' && !!opModel;
+const charModel = () => useOp() ? opModel : astroModel;
+function charPartM(p) {
+  if (!useOp()) return astroPartM(p);
+  const f = astroPartM(p, OPSK, 0.97), Sc = M4.scale([OP_NORM, OP_NORM, OP_NORM]);
+  return n => M4.mul(Sc, f(n));
+}
+function applyCamo() {   // swap the jacket and trouser colour maps between Flecktarn and Multitarn
+  for (const m of opMats) { const k = m.name === 'op_jaket' ? 'jacket' : m.name === 'op_pants' ? 'pants' : null; if (!k) continue;
+    if (!opTex[k + 'fleck']) opTex[k + 'fleck'] = m.tex;
+    const t = S.camo === 'multi' ? opTex[k + 'multi'] : opTex[k + 'fleck']; if (t) m.tex = t; }
+}
+async function loadOperator(fetchAny) {
+  try {
+    const r = await fetchAny(ASSET.operator); if (!r) return;
+    const mdl = await R.loadGLB(await r.arrayBuffer(), null, false);
+    opMats = []; for (const n of mdl.nodes) for (const p of n.prims) if (!opMats.includes(p.mat)) opMats.push(p.mat);
+    const img = async a => { const x = await fetchAny(a); return x ? createImageBitmap(await x.blob()) : null; };
+    const [jm, pm] = await Promise.all([img(ASSET.opJacketMulti), img(ASSET.opPantsMulti)]);
+    if (jm) opTex.jacketmulti = R.makeTexture(jm); if (pm) opTex.pantsmulti = R.makeTexture(pm);
+    opModel = mdl; applyCamo();
+  } catch (e) { console.warn('operator model', e); }
+}
 // pose: { hipL, hipR, kneeL, kneeR (negative = bend), shL, shR (forward swing), abL, abR (outward), elL, elR (bend), lean, dy, twist }
-function astroPartM(p) {
-  const body = M4.mul(M4.trans([0, p.dy || 0, 0]), M4.mul(M4.hinge([0, 0.8, 0], X_, -(p.lean || 0)), M4.hinge([0, 0.8, 0], [0, 1, 0], p.twist || 0)));
+function astroPartM(p, SK = SK0, bodyY = 0.8) {
+  const body = M4.mul(M4.trans([0, p.dy || 0, 0]), M4.mul(M4.hinge([0, bodyY, 0], X_, -(p.lean || 0)), M4.hinge([0, bodyY, 0], [0, 1, 0], p.twist || 0)));
   const legM = (s) => { const hip = M4.mul(M4.trans([0, p.dy || 0, 0]), M4.hinge(SK['hip' + s], X_, p['hip' + s])); return [hip, M4.mul(hip, M4.hinge(SK['knee' + s], X_, p['knee' + s]))]; };
   const armM = (s) => { const up = M4.mul(body, M4.mul(M4.hinge(SK['sh' + s], X_, p['sh' + s]), M4.hinge(SK['sh' + s], Z_, (s === 'L' ? 1 : -1) * (p['ab' + s] || 0))));
     return [up, M4.mul(up, M4.mul(M4.hinge(SK['el' + s], X_, p['el' + s]), M4.hinge(SK['el' + s], Z_, (s === 'L' ? 1 : -1) * 0.32)))]; };
@@ -502,7 +530,7 @@ const SEATED = { hipL: 1.45, hipR: 1.45, kneeL: -1.35, kneeR: -1.35, shL: 0.75, 
 function evaEntry(rel, jets) {
   if (!AST.on || !astroModel || camMode === 'cockpit') return;
   const P = evaWorld(), q = evaQuat();
-  jets.push({ M: M4.fromQT(q, rel(P)), model: astroModel, shadow: true, partM: astroPartM(astroPose()) });
+  jets.push({ M: M4.fromQT(q, rel(P)), model: charModel(), shadow: true, partM: charPartM(astroPose()) });
 }
 function drawEvaHUD(VP) {
   const w = hud.width / DPR, h = hud.height / DPR;
@@ -519,10 +547,10 @@ function drawEvaHUD(VP) {
   ctx.save(); ctx.shadowBlur = 0; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(8,14,20,0.6)'; roundRect(16, h - 220, 320, 132, 10); ctx.fill();
   ctx.fillStyle = '#e8f1ec'; ctx.font = '700 18px "Barlow Condensed", sans-serif';
-  ctx.fillText('EVA · ' + (AST.mode === 'space' ? 'JETPACK' : AST.body ? (AST.body.name === 'Moon' ? 'LUNAR SURFACE' : AST.body.name.toUpperCase() + ' SURFACE') : 'ON FOOT'), 30, h - 198);
+  ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? 'OPERATOR · ' : 'EVA · ') + (AST.mode === 'space' ? 'JETPACK' : AST.body ? (AST.body.name === 'Moon' ? 'LUNAR SURFACE' : AST.body.name.toUpperCase() + ' SURFACE') : 'ON FOOT'), 30, h - 198);
   ctx.font = '500 15px "Barlow Condensed", sans-serif';
   const P = evaWorld(), d = len(sub(P, jet.pos)), E = AST.mode === 'space' ? null : evaUp(AST.pos);
-  ctx.fillText('O₂ ' + Math.round(AST.o2 * 100) + '% · ' + (E ? (E.g / 9.81).toFixed(2) + ' g' : 'zero g') + ' · ' + (AST.mode === 'space' ? 'drift ' : 'speed ') + len(AST.vel).toFixed(1) + ' m/s', 30, h - 174);
+  ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? '' : 'O₂ ' + Math.round(AST.o2 * 100) + '% · ') + (E ? (E.g / 9.81).toFixed(2) + ' g' : 'zero g') + ' · ' + (AST.mode === 'space' ? 'drift ' : 'speed ') + len(AST.vel).toFixed(1) + ' m/s', 30, h - 174);
   ctx.fillText(plane.label + ' ' + Math.round(d) + ' m' + (d < evaReach() ? ' · press K to board' : ''), 30, h - 152);
   ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif';
   ctx.fillText(AST.mode === 'space' ? 'W/S fwd/back · Q/E side · Space/Shift up/down · A/D turn' : 'W/S walk · A/D turn · Q/E side-step · Space jump · Shift run', 30, h - 128);
@@ -2894,7 +2922,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { operator: ['/_blob/802e28cf55f23b56bccc108414154322', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -3053,7 +3081,7 @@ function renderFrame(dt) {
   if (astroModel && !AST.on && !EJ && !jet.crashed && camMode !== 'cockpit' && plane.eye && plane.key !== 'roadster' && started) {
     const big = ['af1', 'b2', 'shuttle', 'starship', 'uh60', 'darkstar'].includes(plane.key), s = big ? 0.95 : 0.84, e = plane.eye;
     const M = M4.mul(jMp(jet.q, jet.pos), M4.mul(M4.trans([e[0], e[1] - 1.6 * s, e[2] + 0.06]), M4.scale([s, s, s])));
-    jets.push({ M, model: astroModel, shadow: false, partM: astroPartM(PILOT), clip: [[big ? -0.48 : -0.34, 0.32, -0.95], [big ? 0.48 : 0.34, 1.84, 0.42]] });
+    jets.push({ M, model: charModel(), shadow: false, partM: charPartM(PILOT), clip: [[big ? -0.48 : -0.34, 0.32, -0.95], [big ? 0.48 : 0.34, 1.84, 0.42]] });
   }
   if (BST && !BST.dead && ssModel && !jet.orb) jets.push({ M: M4.mul(M4.fromQT(BST.q, rel(BST.pos)), M4.trans([0, 0, -35.6])), model: ssModel, shadow: true, hide: n => n.startsWith('ship') });
   if (jet.orb && RD.pos && !RD.flown && rdModel && len(sub(RD.pos, camTrue)) < 2e5) { const M = M4.fromQT(RD.q, rel(RD.pos)); jets.push({ M, model: rdModel, shadow: false }); starman(M, jets); }
@@ -3647,6 +3675,9 @@ function bindUI() {
   $('voiceChk').onchange = e => { S.voice = e.target.checked; save(); };
   $('realTimeChk').onchange = e => { S.realTime = e.target.checked; save(); syncUI(); };
   $('bigSkyChk').onchange = e => { S.bigSky = e.target.checked; save(); };
+  $('charSel').value = S.char || 'astro'; $('camoSel').value = S.camo || 'fleck';
+  $('charSel').onchange = e => { S.char = e.target.value; save(); };
+  $('camoSel').onchange = e => { S.camo = e.target.value; save(); applyCamo(); };
   $('realSel').onchange = e => { S.realism = e.target.value; FM.CFG.realistic = S.realism === 'realistic'; save(); };
   $('qSel').onchange = e => { S.quality = e.target.value; autoQ = 3; applyQuality(); save(); };
   $('cov').oninput = e => { S.coverage = +e.target.value; $('covVal').textContent = Math.round(S.coverage * 100) + '%'; save(); };
@@ -3728,6 +3759,7 @@ async function boot() {
         const a6 = FLAT ? null : await fetchAny(ASSET.starship); if (a6) ssModel = await R.loadGLB(await a6.arrayBuffer(), null, false);
         if (a1) issModel = await R.loadGLB(await a1.arrayBuffer(), null, false);
         if (a2) astroModel = await R.loadGLB(await a2.arrayBuffer(), null, false);
+        loadOperator(fetchAny);   // in the background: the 11 MB operator must not hold up the start
         if (a3) uhModel = await R.loadGLB(await a3.arrayBuffer(), null, false);
         if (a4) ddgModel = await R.loadGLB(await a4.arrayBuffer(), null, false); }
       if (IS_ZRH()) { const zz = await fetchAny(ASSET.zrh); if (zz) zrhModel = await R.loadGLB(await zz.arrayBuffer(), null, false); }
@@ -4551,11 +4583,11 @@ function ejEntries(rel, jets) {
   const firstP = camMode === 'cockpit';
   if (E.phase === 'canopy' || E.phase === 'seat') {
     jets.push({ M: M4.fromQT(q, rel(E.pos)), model: seatModel, shadow: true });
-    if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: astroModel, shadow: true, partM: astroPartM(EJ_SEATED) });
+    if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: charModel(), shadow: true, partM: charPartM(EJ_SEATED) });
     return;
   }
   const pose = E.phase === 'free' ? EJ_FALL : E.phase === 'chute' ? EJ_HANG : E.phase === 'water' ? EJ_HANG : SEATED;
-  if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: astroModel, shadow: true, partM: astroPartM(pose) });
+  if (!firstP) jets.push({ M: M4.mul(M4.fromQT(q, rel(E.pos)), M4.scale([s, s, s])), model: charModel(), shadow: true, partM: charPartM(pose) });
   if (E.phase === 'free') {   // small drogue streaming above
     const dq = qFromCols([1, 0, 0], [0, 1, 0], [0, 0, 1]);
     jets.push({ M: M4.mul(M4.fromQT(dq, rel(add(E.pos, [0, 3.2, 0]))), M4.scale([0.18, 0.3, 0.18])), model: chuteModel, shadow: false });

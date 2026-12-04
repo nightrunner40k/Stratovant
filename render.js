@@ -342,7 +342,7 @@ const CLIP = `uniform vec3 uClipMin, uClipMax; uniform float uClipOn; in vec3 vM
 bool clipped(){ return uClipOn>.5 && (any(lessThan(vMP,uClipMin))||any(greaterThan(vMP,uClipMax))); }
 `;
 const FS_MESH = HDR + ATMO + SKYCOMMON + CLOUD + `
-uniform sampler2D uTex, uSpecTex; uniform sampler2DShadow uShadow;
+uniform sampler2D uTex, uSpecTex, uNrmTex; uniform float uNrmOn; uniform sampler2DShadow uShadow;
 uniform mat4 uShadowM; uniform vec4 uTint, uMatColor; uniform float uSpecOn, uEmis, uAlpha, uGlass, uShadowOn, uMetal;
 uniform vec3 uCam, uVelDir; uniform float uCloudSh, uAlphaTest, uHeat;
 uniform vec3 uSpotP, uSpotD; uniform float uSpotI; uniform vec4 uDust; uniform vec3 uDustC;
@@ -408,6 +408,15 @@ void main(){
       else if(cls>5.5&&cls<6.5){ suitSm=.78; }
       else suitSm=.1;
     }
+  }
+  if(uNrmOn>.5){   // tangent-space normal map without tangents: cotangent frame from screen-space derivatives
+    vec3 nt=texture(uNrmTex,vUv).xyz*2.-1.; nt.y=-nt.y;
+    vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv);
+    vec3 d2p=cross(dp2,N), d1p=cross(N,dp1);
+    vec3 Tg=d2p*du1.x+d1p*du2.x, Bg=d2p*du1.y+d1p*du2.y;
+    float im=inversesqrt(max(max(dot(Tg,Tg),dot(Bg,Bg)),1e-20));
+    vec3 Np=normalize(mat3(Tg*im,Bg*im,N)*nt);
+    if(dot(Np,Np)>.5) N=Np;
   }
   vec3 wp=vW+uCam;
   vec3 sc=sunColorAt(wp.y);
@@ -1152,9 +1161,10 @@ R.loadGLB = async function (buf, onProgress, setMain = true) {
     const bt = pb.baseColorTexture ? await loadImg(json.textures[pb.baseColorTexture.index].source, true) : white;
     const sp = m.extensions && m.extensions.KHR_materials_specular && m.extensions.KHR_materials_specular.specularTexture;
     const st = sp ? await loadImg(json.textures[sp.index].source, false) : null;
+    const nm = m.normalTexture ? await loadImg(json.textures[m.normalTexture.index].source, false) : null;
     const name = m.name || '';
     const SUIT = { astro_01: 1, astro_10: 1, astro_02: 8, astro_03: 2, astro_04: 3, astro_05: 3, astro_06: 4, astro_13: 4, astro_07: 5, astro_08: 6, astro_11: 6, astro_12: 6, astro_14: 6, astro_09: 7, astro_flag: 7 };
-    return { suit: SUIT[name] || 0, name, tex: bt, spec: st, mask: m.alphaMode === 'MASK', glass: /glass/.test(name), emis: /pos_lights|lights_t|screens|dials|ilit_/.test(name) ? (/ilit_/.test(name) ? 0.035 : /screens|dials/.test(name) ? 0.04 : 0.15) : 0, color: pb.baseColorFactor || [1, 1, 1, 1] };
+    return { suit: SUIT[name] || 0, name, tex: bt, spec: st, nrm: nm, mask: m.alphaMode === 'MASK', glass: /glass/.test(name), emis: /pos_lights|lights_t|screens|dials|ilit_/.test(name) ? (/ilit_/.test(name) ? 0.035 : /screens|dials/.test(name) ? 0.04 : 0.15) : 0, color: pb.baseColorFactor || [1, 1, 1, 1] };
   }));
   const nodes = [];
   for (const n of json.nodes) {
@@ -1202,6 +1212,15 @@ R.makeMesh = function (parts) {
   return { nodes: [{ name: 'mesh', base: M4.ident(), prims, bmin, bmax }], white };
 };
 /* a flat textured quad driven by a 2D canvas (cockpit instrument panels) */
+/* a colour texture from an image (sRGB, mipmapped), e.g. an alternative uniform for a loaded model */
+R.makeTexture = function (img) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  return t;
+};
 R.makePanel = function (canvas, emis) {
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
@@ -1429,6 +1448,7 @@ function drawModel(prog, j, shadowPass, glassPass) {
         if (!!mat.glass !== !!glassPass) continue;
         bindTex(prog, 'uTex', mat.tex, 7);
         if (mat.spec) { bindTex(prog, 'uSpecTex', mat.spec, 8); set(prog, 'uSpecOn', 1); } else { bindTex(prog, 'uSpecTex', model.white, 8); set(prog, 'uSpecOn', 0); }
+        if (mat.nrm && !shadowPass) { bindTex(prog, 'uNrmTex', mat.nrm, 10); set(prog, 'uNrmOn', 1); } else set(prog, 'uNrmOn', 0);
         set(prog, 'uEmis', mat.emis || 0); set(prog, 'uSuit', mat.suit || 0); set(prog, 'uAlphaTest', mat.mask ? 1 : 0); set(prog, 'uMatColor', mat.color || [1, 1, 1, 1]);
       } else if (mat.glass) continue;
       gl.bindVertexArray(p.vao);

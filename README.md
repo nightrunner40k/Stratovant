@@ -4,7 +4,7 @@
 
 **▶ [Play in browser](https://nightrunner40k.github.io/Stratovant/)** · [Live 3D banner](https://nightrunner40k.github.io/Stratovant/banner.html)
 
-A browser flight simulator focused on the F-22 Raptor (plus the F-35 and the B-2 Spirit), flown over a blank white floor with a runway and open sea to the west for the carrier group. The F-22 and F-35 have working cockpits: live displays and a start panel you click through from cold and dark. Press U twice to eject: the canopy blows off, the seat rockets you clear, and you steer the parachute down and walk away. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
+A browser flight simulator focused on the F-22 Raptor (plus the F-35 and the B-2 Spirit), flown over a blank white floor with a runway and open sea to the west for the carrier group. The F-22 and F-35 have working cockpits: live displays and a start panel you click through from cold and dark. In the menu you can play as the astronaut or a Bundeswehr operator (Flecktarn or Multitarn). Press U twice to eject: the canopy blows off, the seat rockets you clear, and you steer the parachute down and walk away. WebGL2 renderer with volumetric clouds, weather, shadows and bloom; enemy Su-35s with energy-based AI.
 
 ## Run it
 
@@ -33,5 +33,7 @@ Press **H** in the game for the full list. Mouse + keyboard, gamepad and HOTAS (
 - `*.glb` – 3D models
 
 ## Credits
+
+The playable operator is based on “Polish soldier” by buh (https://sketchfab.com/inobi_ll), CC-BY-4.0, re-posed and retextured for this project (Bundeswehr Flecktarn and Multitarn uniforms, German flags).
 
 3D models are by their respective authors (see the credits in the in-game menu), used under their licences (CC-BY / CC-BY-NC-SA). Keep the attributions if you publish the project, and note that CC-BY-NC models must not be used commercially.
