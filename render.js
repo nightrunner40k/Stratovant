@@ -443,6 +443,7 @@ void main(){
   col+=alb*uEmis*6.;
   if(uSpotI>0.){ vec3 Ls=uSpotP-vW; float ds=length(Ls); Ls/=max(ds,1e-3); float cone=smoothstep(.80,.93,dot(-Ls,uSpotD)); col+=alb*max(dot(N,Ls),0.)*cone*uSpotI*3./(1.+ds*ds*.012); }
   if(uHeat>.12){ float hf=uHeat*smoothstep(.1,.9,dot(N,uVelDir))*smoothstep(.12,.5,uHeat); vec3 hc=mix(vec3(1.,.22,.04),vec3(1.,.7,.38),sat(uHeat-.7)); col+=hc*pow(hf,1.5)*45.; }
+  if(uClipOn>.5 && !gl_FrontFacing) col*=.1;   // seen through the cut of a cut-away body (first-person view): the inside reads as shadowed cloth
   float a=1.;
   if(uGlass>.5){ a=clamp(tx.a*uAlpha+fres*.35,0.,.9); col=env*fres*1.1+alb*(sc*ndl/PI+sky)*tx.a*uAlpha*.6; }
   float d=length(vW);

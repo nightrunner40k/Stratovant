@@ -268,7 +268,8 @@ function readInput(dt) {
   } else thrHold = 0;
   if (dn) jet.throttle = Math.max(0, jet.throttle - dt * 0.5);
   if (!jet.d.hasAB && !jet.d.rocket && jet.throttle > 1) jet.throttle = 1;   // no afterburner on this aircraft
-  if (!(mouseDown.r || keys.KeyC) && look.active && !padLooking()) { look.yaw *= Math.exp(-dt * 6); look.pitch *= Math.exp(-dt * 6); if (Math.abs(look.yaw) + Math.abs(look.pitch) < 0.002) { look.yaw = look.pitch = 0; look.active = false; } }
+  const holdLook = (AST.on || EJ) && document.pointerLockElement === canvas;   // on foot / under the chute the captured mouse aims: the view stays where it is put
+  if (!(mouseDown.r || keys.KeyC) && !holdLook && look.active && !padLooking()) { look.yaw *= Math.exp(-dt * 6); look.pitch *= Math.exp(-dt * 6); if (Math.abs(look.yaw) + Math.abs(look.pitch) < 0.002) { look.yaw = look.pitch = 0; look.active = false; } }
 }
 const padPrev = {};
 function padEdge(g, i, fn) { const p = !!(g.buttons[i] && g.buttons[i].pressed); if (p && !padPrev[i]) fn(); padPrev[i] = p; }
@@ -391,7 +392,7 @@ function evaToggle() {
   else if (landed) { AST.mode = 'surface'; AST.body = lowBody; const p = add(jet.pos, side), n = norm(sub(p, lowBody.W)); AST.pos = add(lowBody.W, scl(n, lowBody.R)); }
   else { AST.mode = 'space'; AST.body = null; AST.rel = add(scl(qrot(jet.q, [0, 1, 0]), 4), scl(side, 0.4)); }
   jet.throttle = 0; jet.brake = 1; jet.ab = 0;
-  msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : (useOp() && !AST.body ? 'On foot' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground'))  + ' — W/S walk, A/D turn, Space jump, Shift run · K to board', '#9fe0a0');
+  msg(AST.mode === 'space' ? 'EVA — jetpack: W/S forward/back, Q/E sideways, Space/Shift up/down · K to board' : (useOp() && !AST.body ? 'On foot' : 'EVA on ' + (AST.body ? (AST.body.name === 'Moon' ? 'the Moon' : AST.body.name) : 'the ground'))  + ' — WASD + mouse (click to capture), Space jump, Shift run · K to board', '#9fe0a0');
   audio.click();
 }
 function evaBasis(up) {   // forward/right along the surface from the astronaut's heading
@@ -404,7 +405,8 @@ function evaUpNow() { return AST.mode === 'space' ? qrot(jet.q, [0, 1, 0]) : eva
 function evaStep(dt) {
   const k = c => keys[c] ? 1 : 0;
   const armed = WS.out && useOp() && AST.mode !== 'space';
-  if (armed) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
+  const mTurn = armed || (AST.mode !== 'space' && document.pointerLockElement === canvas);   // captured mouse turns the body (A/D strafe)
+  if (mTurn) { AST.yaw += look.yaw || 0; look.yaw = 0; } else AST.yaw += (k('KeyA') + k('ArrowLeft') - k('KeyD') - k('ArrowRight')) * dt * 1.8;
   AST.o2 = Math.max(0, AST.o2 - dt / 3600);
   if (AST.mode === 'space') {
     const up = evaUpNow(), { f, r } = evaBasis(up);
@@ -418,9 +420,9 @@ function evaStep(dt) {
   }
   const prevPos = AST.pos.slice();
   const E = evaUp(AST.pos), up = E.up, { f, r } = evaBasis(up);
-  const run = k('ShiftLeft') ? 2.4 : 1;
-  const mv = add(scl(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')), scl(r, armed ? k('KeyD') - k('KeyA') : k('KeyE') - k('KeyQ')));
-  const spd = 1.55 * run * (armed ? (WS.ads > 0.5 ? 0.55 : 0.9) : 1);
+  const run = k('ShiftLeft') ? (E.g > 5 ? 3.1 : 2.4) : 1;   // walk 1.9 m/s, sprint ~5.9 m/s on Earth
+  const mv = add(scl(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')), scl(r, mTurn ? k('KeyD') - k('KeyA') : k('KeyE') - k('KeyQ')));
+  const spd = (E.g > 5 ? 1.9 : 1.55) * run * (armed ? (WS.ads > 0.5 ? 0.6 : 0.95) : 1);
   const vUp = dot(AST.vel, up), vTan = sub(AST.vel, scl(up, vUp));
   const want = len(mv) ? scl(norm(mv), spd) : [0, 0, 0];
   const ctl = AST.grounded ? 8 : 0.6;
@@ -439,7 +441,7 @@ function evaStep(dt) {
   if (AST.body) { const np = habCollide(prevPos, AST.pos); if (np === prevPos) { AST.pos = prevPos; AST.vel = scl(up, Math.min(0, dot(AST.vel, up))); } }
   if (AST.inside) AST.o2 = Math.min(1, AST.o2 + dt * 0.05);
   if (AST.grounded && dot(AST.vel, up) < 0) AST.vel = sub(AST.vel, scl(up, dot(AST.vel, up)));
-  { const sp = len(nt), stride = E.g < 2 ? 2.3 : E.g < 5 ? 1.9 : (k('ShiftLeft') ? 2.2 : 1.5);
+  { const sp = len(nt), stride = E.g < 2 ? 2.3 : E.g < 5 ? 1.9 : (k('ShiftLeft') ? 2.9 : 1.6);
     AST.spdS = lerp(AST.spdS || 0, sp, 1 - Math.exp(-dt * 6)); AST.walk += dt * 2 * Math.PI * AST.spdS / stride; AST.run = k('ShiftLeft') && sp > 2;
     AST.airS = lerp(AST.airS || 0, AST.grounded ? 0 : 1, 1 - Math.exp(-dt * 8)); AST.lowG = E.g < 2 ? 1 : 0; }
 }
@@ -452,14 +454,20 @@ function evaCam() {
   const f2 = norm(add(scl(f, Math.cos(ly)), scl(r, -Math.sin(ly))));
   const dir = norm(add(scl(f2, Math.cos(lp)), scl(up, Math.sin(lp))));
   if (camMode === 'cockpit') {
-    const armed = WS.out && useOp(), ln = armed ? WS.lean : 0;
+    const armed = WS.out && useOp(), ln = armed ? WS.leanE : 0;
     camPos = add(add(P, scl(up, useOp() ? 1.598 - 0.04 * Math.abs(ln) : 1.62)), scl(r, 0.3 * ln));
     if (useOp()) camPos = add(camPos, scl(f, 0.07));
+    if (AST.mode !== 'space') { const ph = AST.walk || 0, m = Math.min(1.3, (AST.spdS || 0) / 2.2) * (AST.grounded ? 1 : 0) * (1 - 0.7 * easeIO(WS.ads || 0));   // head bob
+      camPos = add(camPos, add(scl(up, (Math.cos(2 * ph) - 1) * 0.011 * m), scl(r, Math.sin(ph) * 0.007 * m))); }
     camQ = evaLookQ(dir, up);
     if (ln) camQ = qnorm(qmul(qaxis(dir, -0.24 * ln), camQ));
   }
   else { const zd = clamp(zoom, 0.25, 6); camPos = sub(add(P, scl(up, 0.6 + 1.4 * Math.min(1, zd))), scl(dir, 5.5 * zd)); if (AST.mode === 'surface') { if (AST.body) { const rv = sub(camPos, AST.body.W), h = len(rv) - AST.body.R; if (h < 1) camPos = add(AST.body.W, scl(rv, (AST.body.R + 1) / len(rv))); } else { const gh = FM.ground(camPos[0], camPos[2]) + 1; if (camPos[1] < gh) camPos[1] = gh; } }
     camQ = evaLookQ(norm(sub(add(P, scl(up, 1.2)), camPos)), up); }
+  if (window.__camOrbit && camMode !== 'cockpit') {   // test hook: orbit camera around the character
+    const o = window.__camOrbit, d = norm(add(add(scl(f, Math.cos(o.a)), scl(r, Math.sin(o.a))), scl(up, o.e || 0)));
+    camPos = add(add(P, scl(up, o.h)), scl(d, o.d)); camQ = evaLookQ(scl(d, -1), up);
+  }
 }
 /* astronaut skeleton: hips, knees, shoulders and elbows (metres, model space; the model faces -Z, its "L" limbs are at -x) */
 const SK0 = { hipL: [-0.14, 0.80, -0.09], hipR: [0.14, 0.80, -0.09], kneeL: [-0.18, 0.40, -0.11], kneeR: [0.18, 0.40, -0.11],
@@ -536,11 +544,17 @@ function astroPose() {   // blends idle, walk, run, low-gravity lope, airborne a
 }
 const PILOT = { hipL: 1.5, hipR: 1.5, kneeL: -1.25, kneeR: -1.25, shL: 0.85, shR: 0.95, abL: 0.0, abR: 0.0, elL: 0.75, elR: 0.6, lean: -0.05, dy: 0 };
 const SEATED = { hipL: 1.45, hipR: 1.45, kneeL: -1.35, kneeR: -1.35, shL: 0.75, shR: 0.35, abL: 0.05, abR: 0.6, elL: 0.6, elR: 0.25, lean: -0.08, dy: 0 };
+const fpLegs = f => n => /_(thigh|shin)[LR]_/.test(n.name) ? M4.mul(M4.trans([0, 0, -0.3]), f(n)) : f(n);   // first person: legs drawn a little forward so they show past the chest rig
 function evaEntry(rel, jets) {
-  if (!AST.on || !astroModel || camMode === 'cockpit') return;
+  if (!AST.on || !astroModel) return;
+  const fp = camMode === 'cockpit';
+  if (fp && AST.mode === 'space') return;
   const P = evaWorld(), q = evaQuat();
   const armed = WS.out && useOp() && wpnModel;
-  jets.push({ M: M4.fromQT(q, rel(P)), model: charModel(), shadow: true, partM: charPartM(astroPose()), hide: armed ? (n => /^op_(uarm|farm|aim)/.test(n)) : (useOp() ? (n => n.startsWith('op_aim')) : undefined) });
+  // first person: your legs and boots are drawn (a little forward), so looking down shows them
+  const Pd = P;
+  jets.push({ M: M4.fromQT(q, rel(Pd)), model: charModel(), shadow: true, partM: fp ? fpLegs(charPartM(astroPose())) : charPartM(astroPose()), clip: fp ? [[-9, -9, -9], [9, useOp() ? 0.74 : 0.7, 9]] : null,   // first person: legs and boots
+    hide: fp ? (n => !/_(thigh|shin)[LR]_/.test(n)) : armed ? (n => /^op_(uarm|farm|aim)/.test(n)) : (useOp() ? (n => n.startsWith('op_aim')) : undefined) });
 }
 function drawEvaHUD(VP) {
   const w = hud.width / DPR, h = hud.height / DPR;
@@ -564,8 +578,8 @@ function drawEvaHUD(VP) {
   ctx.fillText((useOp() && AST.mode !== 'space' && !AST.body ? '' : 'O₂ ' + Math.round(AST.o2 * 100) + '% · ') + (E ? (E.g / 9.81).toFixed(2) + ' g' : 'zero g') + ' · ' + (AST.mode === 'space' ? 'drift ' : 'speed ') + len(AST.vel).toFixed(1) + ' m/s', 30, h - 174);
   ctx.fillText(plane.label + ' ' + Math.round(d) + ' m' + (d < evaReach() ? ' · press K to board' : ''), 30, h - 152);
   ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif';
-  ctx.fillText(AST.mode === 'space' ? 'W/S fwd/back · Q/E side · Space/Shift up/down · A/D turn' : WS.out ? 'WASD move · mouse turn · Q/E lean · Shift run · 1 holster' : 'W/S walk · A/D turn · Q/E side-step · Space jump · Shift run' + (useOp() ? ' · 1 rifle' : ''), 30, h - 128);
-  ctx.fillText('V helmet / third person · right-drag to look around' + (AST.body && (AST.body === BODIES[0] || AST.body === BODIES[3]) ? ' · F plant a flag' : ''), 30, h - 108);
+  ctx.fillText(AST.mode === 'space' ? 'W/S fwd/back · Q/E side · Space/Shift up/down · A/D turn' : WS.out ? 'WASD move · mouse aim · Q/E lean · Shift sprint · 1 holster' : (document.pointerLockElement === canvas ? 'WASD move · mouse look · Space jump · Shift sprint' : 'W/S walk · A/D turn · Q/E side-step · Space jump · Shift run · click to capture mouse') + (useOp() ? ' · 1 rifle' : ''), 30, h - 128);
+  ctx.fillText('V first / third person · K board' + (AST.body && (AST.body === BODIES[0] || AST.body === BODIES[3]) ? ' · F plant a flag' : ''), 30, h - 108);
   { const K = STORM.k * STORM.zone; if (K > 0.15) { ctx.fillStyle = '#ffb04a'; ctx.font = '700 16px "Barlow Condensed", sans-serif'; ctx.fillText('DUST STORM · visibility ' + Math.round(90 + 1400 * (1 - K)) + ' m', 30, h - 286); } }
   ctx.fillStyle = 'rgba(200,215,210,0.75)'; ctx.font = '500 13px "Barlow Condensed", sans-serif'; ctx.fillText('L helmet lights: ' + (helmetLampOn() ? 'ON' : 'off'), 236, h - 128 - 70 + 0);
   if (AST.inside) { ctx.fillStyle = '#9fe0a0'; ctx.font = '600 15px "Barlow Condensed", sans-serif'; ctx.fillText('Inside ' + AST.inside + ' · pressurised · O₂ refilling', 30, h - 262); }
@@ -4664,7 +4678,7 @@ const WPP = { muzzle: [0, -0.0744, -0.394], grip: [0, -0.1927, 0.2158], foregrip
   hinge: [0.026, -0.02, 0.0982], eye: [0, 0, 0.2206], bcg: 0.085 };
 const WPN_T = [0.0221, 1.6562, -0.2956];   // weapon frame -> operator body frame (both face -Z), from the converter
 const RIFLE = { rpm: 800, mag: 30, mv: 870, spreadHip: 0.016, spreadAds: 0.0012 };
-const WS = { out: false, draw: 0, ammo: 30, chamber: true, auto: true, ads: 0, adsHold: false, magOn: false, mag3: 0, hrOn: false, hr: 0, lean: 0, sprint: 0,
+const WS = { leanE: 0, spr: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, rec: { p: [0, 0, 0], v: [0, 0, 0], r: [0, 0, 0], w: [0, 0, 0] }, out: false, draw: 0, ammo: 30, chamber: true, auto: true, ads: 0, adsHold: false, magOn: false, mag3: 0, hrOn: false, hr: 0, lean: 0, sprint: 0,
   insp: -1, rel: -1, relEmpty: false, relDone: {}, trig: false, cd: 0, kick: 0, kickRoll: 0, bcg: 0, sx: 0, sy: 0, mdx: 0, mdy: 0, hits: 0, shots: 0, dropped: [], flash: 0 };
 window.__WS = WS;
 const wpnOK = () => started && !paused && AST.on && AST.mode !== 'space';
@@ -4748,7 +4762,8 @@ function wpnFire() {
   const ads = WS.ads > 0.7, moving = (AST.spdS || 0) > 0.4;
   const spread = (ads ? RIFLE.spreadAds : RIFLE.spreadHip) * (moving ? 2.2 : 1) * (WS.hr > 0.3 ? 4 : 1);
   const a = Math.random() * 6.283, s = Math.sqrt(Math.random()) * spread;
-  const dir = norm(add(C.f, add(scl(C.r, Math.cos(a) * s), scl(C.u, Math.sin(a) * s))));
+  const f0 = camMode === 'cockpit' && WVM ? norm(M4.xf(WVM, [0, 0, -1], 0).slice(0, 3)) : C.f;   // first person: along the sight's axis, where the reticle is
+  const dir = norm(add(f0, add(scl(C.r, Math.cos(a) * s), scl(C.u, Math.sin(a) * s))));
   const from = C.pos;
   // hitscan: steel plates (spheres around the plate centre), then the ground
   let best = 1e9, hitT = null;
@@ -4777,6 +4792,8 @@ function wpnFire() {
   audio.burst(0.9, 7000, 2600, 0.05); audio.burst(0.7, 1100, 70, 0.28); audio.burst(0.16, 1500, 280, 1.0, 0.09);
   // recoil
   WS.kick = Math.min(1.6, WS.kick + 1); WS.kickRoll = (Math.random() - 0.5) * 2; WS.bcg = 1;
+  { const Rc = WS.rec, am = ads ? 0.6 : 1;   // impulse into the recoil spring: straight back, muzzle up, a little random yaw/roll
+    Rc.v[2] += 1.1 * am; Rc.v[1] += 0.12 * am; Rc.w[0] += (2.6 + Math.random() * 0.8) * am; Rc.w[1] += (Math.random() - 0.5) * 0.9 * am; Rc.w[2] += WS.kickRoll * 1.1 * am; }
   look.pitch = clamp((look.pitch || 0) + (ads ? 0.006 : 0.009) * (0.8 + Math.random() * 0.4), -1.4, 1.4);
   AST.yaw += (Math.random() - 0.45) * (ads ? 0.003 : 0.005);
 }
@@ -4790,15 +4807,27 @@ function wpnStep(dt) {
   const k = c => keys[c] ? 1 : 0;
   WS.draw = Math.min(1, WS.draw + dt / 0.55);
   const sprinting = k('ShiftLeft') && (AST.spdS || 0) > 1.8 && WS.rel < 0;
-  WS.sprint += ((sprinting ? 1 : 0) - WS.sprint) * Math.min(1, dt * 8);
+  const mt = (x, t, sec) => x + clamp(t - x, -dt / sec, dt / sec);   // linear progress, eased where it is used: smooth S-curves
+  WS.sprint = mt(WS.sprint, sprinting ? 1 : 0, 0.3);
   const canAds = WS.adsHold && WS.rel < 0 && WS.insp < 0 && !sprinting && WS.draw >= 1;
-  WS.ads += ((canAds ? 1 : 0) - WS.ads) * Math.min(1, dt / 0.11);
+  WS.ads = mt(WS.ads, canAds ? 1 : 0, 0.24);
   if (canAds && WS.hrOn) WS.hrOn = false;
-  WS.hr += ((WS.hrOn && !canAds ? 1 : 0) - WS.hr) * Math.min(1, dt * 7);
-  WS.mag3 += ((WS.magOn ? 1 : 0) - WS.mag3) * Math.min(1, dt * 7);
-  WS.lean += ((k('KeyE') - k('KeyQ')) - WS.lean) * Math.min(1, dt * 7);
+  WS.hr = mt(WS.hr, WS.hrOn && !canAds ? 1 : 0, 0.38);
+  WS.mag3 = mt(WS.mag3, WS.magOn ? 1 : 0, 0.32);
+  WS.lean = mt(WS.lean, k('KeyE') - k('KeyQ'), 0.34); WS.leanE = Math.sign(WS.lean) * easeIO(Math.abs(WS.lean));
   // mouse sway (the rifle lags behind fast turns)
   WS.sx += (clamp(WS.mdx * 0.0025, -0.12, 0.12) - WS.sx) * Math.min(1, dt * 10); WS.sy += (clamp(WS.mdy * 0.0025, -0.12, 0.12) - WS.sy) * Math.min(1, dt * 10); WS.mdx = 0; WS.mdy = 0;
+  { // springs: weapon inertia (mouse sway, strafe tilt, movement lag) and recoil, integrated in small steps
+    const up = evaUpNow(), { r } = evaBasis(up), lat = dot(AST.vel, r), fw = dot(AST.vel, evaBasis(up).f), ad = easeIO(WS.ads);
+    const S_ = WS.spr, rT = [-WS.sy, -WS.sx, -lat * 0.03 * (1 - ad * 0.6)], pT = [WS.sx * 0.05 - lat * 0.005, WS.sy * 0.04 - Math.min(0, AST.airS ? -AST.airS * 0.01 : 0), clamp(fw, -6, 6) * 0.0025];
+    const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+    for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) {
+      S_.w[a] += (140 * (rT[a] - S_.r[a]) - 17 * S_.w[a]) * h; S_.r[a] += S_.w[a] * h;
+      S_.v[a] += (110 * (pT[a] - S_.p[a]) - 16 * S_.v[a]) * h; S_.p[a] += S_.v[a] * h;
+      const Rc = WS.rec; Rc.w[a] += (-300 * Rc.r[a] - 19 * Rc.w[a]) * h; Rc.r[a] += Rc.w[a] * h;
+      Rc.v[a] += (-420 * Rc.p[a] - 26 * Rc.v[a]) * h; Rc.p[a] += Rc.v[a] * h;
+    }
+  }
   WS.kick = Math.max(0, WS.kick - dt * 9); WS.bcg = Math.max(0, WS.bcg - dt * 18); WS.flash = Math.max(0, WS.flash - dt * 30);
   for (const t of TARGETS) { t.sv += (-t.sw * 30 - t.sv * 3.5) * dt; t.sw += t.sv * dt; }
   // dropped magazines fall and stay on the ground
@@ -4833,20 +4862,25 @@ function wpnAnim() {
   const ads = easeIO(WS.ads), t = time;
   const bobA = (1 - ads * 0.85) * Math.min(1, (AST.spdS || 0) / 1.5), ph = AST.walk || 0;
   // hip vs aim offsets (camera space): aim puts the eye point on the camera
-  const hip = [0.115 - 0.01 * WS.lean, -0.095, -0.03], aim = [0, 0, 0];
+  const hip = [0.115 - 0.01 * WS.leanE, -0.095, -0.03], aim = [0, 0, 0];
   let off = [lerp(hip[0], aim[0], ads), lerp(hip[1], aim[1], ads), lerp(hip[2], aim[2], ads)];
-  off = add(off, [Math.sin(ph) * 0.007 * bobA, -Math.abs(Math.cos(ph)) * 0.009 * bobA + Math.sin(t * 1.4) * 0.0015 * (1 - ads), 0]);
+  // walk bob: smooth figure-8 (sideways once per stride, down twice), plus slow breathing
+  const br = Math.sin(t * 1.35) * (0.0015 * (1 - ads) + 0.0004 * ads);
+  off = add(off, [Math.sin(ph) * 0.008 * bobA, (Math.cos(2 * ph) - 1) * 0.0055 * bobA + br, 0]);
   let M = M4.trans(add(off, scl(WPP.eye, -1)));
   // hip cant and a slight inward yaw
   M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], (1 - ads) * 0.05));
-  // sway from mouse movement
-  M = M4.mul(M, rotAbout(WPP.grip, [0, 1, 0], -WS.sx * (1 - ads * 0.7)));
-  M = M4.mul(M, rotAbout(WPP.grip, [1, 0, 0], -WS.sy * (1 - ads * 0.7)));
-  // recoil: straight back into the shoulder, muzzle climbs a little, small roll
-  const kk = WS.kick;
-  M = M4.mul(M, M4.trans([0, 0.004 * kk, 0.028 * kk]));
-  M = M4.mul(M, rotAbout(WPP.grip, [1, 0, 0], 0.045 * kk * (1 - ads * 0.4)));
-  M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], 0.02 * kk * WS.kickRoll));
+  // inertia (spring): lags behind mouse turns and movement, tilts when strafing
+  const S_ = WS.spr, Rc = WS.rec, am = 1 - ads * 0.7;
+  M = M4.mul(M, M4.trans([S_.p[0] * am, S_.p[1] * am, S_.p[2] * am]));
+  M = M4.mul(M, rotAbout(WPP.grip, [0, 1, 0], S_.r[1] * am));
+  M = M4.mul(M, rotAbout(WPP.grip, [1, 0, 0], S_.r[0] * am));
+  M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], S_.r[2]));
+  // recoil (spring): straight back into the shoulder, muzzle climbs, settles with a small overshoot
+  M = M4.mul(M, M4.trans([0, Rc.p[1] * 0.05, Rc.p[2] * 0.05]));
+  M = M4.mul(M, rotAbout([0, WPP.grip[1], WPP.grip[2] + 0.12], [1, 0, 0], Rc.r[0] * 0.05));
+  M = M4.mul(M, rotAbout(WPP.grip, [0, 1, 0], Rc.r[1] * 0.05));
+  M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], Rc.r[2] * 0.05));
   // draw: comes up from below
   const dr = 1 - easeIO(WS.draw);
   M = M4.mul(M4.trans([0, -0.25 * dr, 0.05 * dr]), M4.mul(M, rotAbout(WPP.grip, [1, 0, 0], -0.9 * dr)));
@@ -4855,7 +4889,7 @@ function wpnAnim() {
   // sprint: low ready, rifle turned across the body
   if (WS.sprint > 0.001) { const s = easeIO(WS.sprint); M = M4.mul(M4.trans([-0.03 * s, -0.05 * s, 0.02 * s]), M4.mul(M, M4.mul(rotAbout(WPP.grip, [0, 1, 0], 0.7 * s), rotAbout(WPP.grip, [1, 0, 0], -0.45 * s)))); }
   // lean: the rifle stays with the head, a touch of extra cant
-  M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], -WS.lean * 0.06 * (1 - ads)));
+  M = M4.mul(M, rotAbout(WPP.grip, [0, 0, 1], -WS.leanE * 0.06 * (1 - ads)));
   let armL = M4.ident(), mag = [0, 0, 0], magHide = false;
   // inspect: tilt to show the left side, then roll over to show the ejection port side
   if (WS.insp >= 0) {
@@ -4904,6 +4938,7 @@ function wpnEntries(rel, jets) {
   if (camMode === 'cockpit') {   // first person: rifle and arms in front of the eye
     const Mc = M4.fromQT(camQ, [0, 0, 0]);
     WVM = M4.mul(Mc, A.M);
+    WS.vm = A.M;   // camera-space weapon matrix, for the holographic reticle
     jets.push({ M: WVM, model: wpnModel, shadow: false, partM: wpnPartM(A) });
     const armBase = M4.mul(WVM, M4.trans(scl(WPN_T, -1)));
     jets.push({ M: armBase, model: opModel, shadow: false, hide: n => !n.startsWith('op_aimR') });
@@ -4931,17 +4966,26 @@ function drawWeaponHUD(w, h) {
   ctx.save();
   const fov = VPfov || 1.2, px = a => Math.tan(a) / Math.tan(fov / 2) * h / 2;
   if (camMode === 'cockpit' && WS.ads > 0.6) {
-    const a = clamp((WS.ads - 0.6) / 0.4, 0, 1), cx = w / 2, cy = h / 2;
+    const a = clamp((WS.ads - 0.6) / 0.4, 0, 1); let cx = w / 2, cy = h / 2;
     if (WS.mag3 > 0.5) {   // looking through the G33
       ctx.globalAlpha = a; const rr = Math.min(w, h) * 0.36;
       ctx.fillStyle = 'rgba(0,0,0,0.92)'; ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.moveTo(cx + rr, cy); ctx.arc(cx, cy, rr, 0, Math.PI * 2, true); ctx.fill();
       const gr = ctx.createRadialGradient(cx, cy, rr * 0.82, cx, cy, rr); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.85)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.fill();
+    }
+    // holographic reticle: projected along the sight's axis (it moves with the rifle) and only visible through the XPS3 window
+    let clipped = false;
+    if (WS.vm && !(WS.mag3 > 0.5)) {
+      const k = h / 2 / Math.tan(fov / 2), scr = v => v[2] < -1e-4 ? [w / 2 + v[0] / -v[2] * k, h / 2 - v[1] / -v[2] * k] : null;
+      const d = M4.xf(WS.vm, [0, 0, -1], 0), c = scr(d); if (c) { cx = c[0]; cy = c[1]; }
+      const q = [[-0.0165, -0.0137], [0.0165, -0.0137], [0.0165, 0.0137], [-0.0165, 0.0137]].map(([x, y]) => scr(M4.xf(WS.vm, [x, y, 0], 1)));
+      if (q.every(Boolean)) { ctx.save(); clipped = true; ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (const v of q.slice(1)) ctx.lineTo(v[0], v[1]); ctx.closePath(); ctx.clip(); }
     }
     ctx.globalAlpha = a; ctx.strokeStyle = ctx.fillStyle = 'rgba(255,45,40,0.95)'; ctx.shadowColor = 'rgba(255,40,30,0.9)'; ctx.shadowBlur = 6;
     const R = px(34 / 60 * D2R), dot = Math.max(1.6, px(0.5 / 60 * D2R));
     ctx.lineWidth = Math.max(1.4, px(1.2 / 60 * D2R)); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { ctx.beginPath(); ctx.moveTo(cx + dx * R, cy + dy * R); ctx.lineTo(cx + dx * (R - px(4 / 60 * D2R)), cy + dy * (R - px(4 / 60 * D2R))); ctx.stroke(); }
     ctx.beginPath(); ctx.arc(cx, cy, dot, 0, 7); ctx.fill();
+    if (clipped) ctx.restore();
   }
   ctx.shadowBlur = 0; ctx.globalAlpha = 1;
   // ammo counter
