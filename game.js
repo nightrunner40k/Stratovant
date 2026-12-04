@@ -137,6 +137,10 @@ const kb = { pitch: 0, roll: 0, yaw: 0 };
 let mstick = [0, 0], look = { yaw: 0, pitch: 0, active: false }, zoom = 1, mouseDown = { l: false, r: false };
 let thrHold = 0, absMouse = false;
 document.addEventListener('pointerlockerror', () => { absMouse = true; });
+function lockRaw() {   // raw (unaccelerated) mouse input where the browser offers it, plain pointer lock otherwise
+  if (!canvas.requestPointerLock) return null;
+  try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) return r.catch(() => canvas.requestPointerLock()); return r; } catch (e) { return canvas.requestPointerLock(); }
+}
 addEventListener('keydown', e => {
   if (e.__wpn) return;
   if (e.repeat && !['ShiftLeft', 'ShiftRight', 'KeyZ'].includes(e.code)) { keys[e.code] = true; return; }
@@ -184,19 +188,27 @@ const fcsName = m => ({ normal: 'Normal (G/AoA limited)', post: 'Post-stall (AoA
 canvas.addEventListener('mousedown', e => {
   if (!started || paused) return;
   audio.resume();
-  if (e.button === 0) { mouseDown.l = true; if (!document.pointerLockElement) { try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { if (S.mouseStick) absMouse = true; }); } catch (err) { if (S.mouseStick) absMouse = true; } setTimeout(() => { if (!document.pointerLockElement && S.mouseStick) absMouse = true; }, 400); } }
+  if (e.button === 0) { mouseDown.l = true; if (!document.pointerLockElement) { try { const r = lockRaw(); if (r && r.catch) r.catch(() => { if (S.mouseStick) absMouse = true; }); } catch (err) { if (S.mouseStick) absMouse = true; } setTimeout(() => { if (!document.pointerLockElement && S.mouseStick) absMouse = true; }, 400); } }
   if (e.button === 2) mouseDown.r = true;
   if (e.button === 1) { mouseDown.m = true; e.preventDefault(); }   // middle button (scroll wheel press): free look on foot
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown.l = false; if (e.button === 2) mouseDown.r = false; if (e.button === 1) mouseDown.m = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 hud.addEventListener('contextmenu', e => e.preventDefault());
+// mouse deltas without the spikes some browsers send with a captured mouse (one huge jump that snaps the view)
+let mAvg = 8;
+function mouseDelta(e) {
+  const dx = e.movementX || 0, dy = e.movementY || 0, m = Math.hypot(dx, dy);
+  if (e.__md) return e.__md;
+  if (document.pointerLockElement && m > 120 && m > mAvg * 8) return (e.__md = [0, 0]);   // spike: ignore it
+  mAvg = mAvg * 0.85 + Math.max(4, m) * 0.15; return (e.__md = [dx, dy]);
+}
 addEventListener('mousemove', e => {
   if (!started || paused) return;
   const locked = document.pointerLockElement === canvas;
-  const freeLook = mouseDown.r || keys.KeyC || ((!S.mouseStick || AST.on || EJ) && locked);   // captured mouse looks around on foot, under the parachute, or without mouse flying
-  if (freeLook && (locked || mouseDown.r)) {
-    look.yaw -= e.movementX * 0.004; look.pitch -= e.movementY * 0.004;
+  const freeLook = mouseDown.r || mouseDown.m || keys.KeyC || ((!S.mouseStick || AST.on || EJ) && locked);   // captured mouse looks around on foot, under the parachute, or without mouse flying
+  if (freeLook && (locked || mouseDown.r || mouseDown.m)) {
+    const [mdx, mdy] = mouseDelta(e); look.yaw -= mdx * 0.004; look.pitch -= mdy * 0.004;
     look.pitch = clamp(look.pitch, -1.4, 1.4); look.active = true;
   } else if (S.mouseStick && !locked && absMouse && !mouseDown.r) {
     mstick[0] = clamp((e.clientX - innerWidth / 2) / (innerWidth * 0.3) * S.sens, -1, 1);
@@ -410,7 +422,10 @@ function evaStep(dt) {
   const tp = camMode !== 'cockpit' && AST.mode !== 'space';   // third person: camera-relative movement, the character turns to face where he goes
   let tpMv = null;
   if (tp) {
-    const H = AST.yaw + (look.yaw || 0), fi = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), si = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
+    // middle mouse held: orbit 360° around him; he keeps running the way he was going, the camera does not follow his turns
+    if (mouseDown.m) { if (!AST.orb) { AST.orb = true; AST.orbH = AST.yaw + (look.yaw || 0); } }
+    else if (AST.orb) AST.orb = false;   // let go: the camera stays where you left it
+    const H = AST.orb ? AST.orbH : AST.yaw + (look.yaw || 0), fi = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), si = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
     const tgt = armed ? H : (fi || si) ? H + Math.atan2(-si, fi) : null;
     if (tgt != null) { let dYaw = tgt - AST.yaw; dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw)); const st = dYaw * (1 - Math.exp(-dt * (armed ? 16 : 11))); AST.yaw += st; look.yaw -= st; }
     const upN = evaUpNow(), B = evaBasis(upN, H); tpMv = add(scl(B.f, fi), scl(B.r, si));
@@ -2418,7 +2433,7 @@ const CONTROLS = [
   ['Rifle (operator on foot)', ''],
   ['1 · Left mouse · Right mouse', 'Draw / holster the AR-15 · fire · aim down the sights'], ['R · F · B', 'Reload (tactical or empty) · semi / auto · flip the G33 magnifier (3×)'], ['X · Q / E · I', 'High ready · lean left / right · inspect'], ['WASD · mouse · Shift', 'Move · turn · sprint (low ready)'], ['Middle mouse (hold)', 'Free look: turn your head, body and rifle stay put'], ['8 · 9', 'Helmet cam (side of the helmet) · weapon cam (on the rail) — press again for your eyes'],
   ['On foot', ''],
-  ['K', 'Climb out / board again (when stopped)'], ['WASD · mouse (click to capture)', 'Walk · turn · strafe'], ['Middle mouse (hold)', 'Free look'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
+  ['K', 'Climb out / board again (when stopped)'], ['WASD · mouse (click to capture)', 'Walk · turn · strafe'], ['Middle mouse (hold)', 'Free look (first person) · 360° view around him (third person)'], ['Space · Shift', 'Jump · run'], ['V · L', 'First / third person · helmet lights'],
   ['Gamepad', ''],
   ['Left stick · triggers', 'Fly · throttle (LB / RB rudder)'], ['A · X · B · Y', 'Missile · gun · gear · cockpit view'], ['Right stick · Start', 'Look around · menu'],
 ];
@@ -3051,7 +3066,7 @@ function nearTreeProps(c) {
 let superBoost = false, superHold = 0, airT = 0, VPfov = 1, lastMoonRel = null, lastBodies = [], spaceBoost = 0, prevMach = null, lastBoom = -9;
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 60, autoQ = 0, VPlast = null, lastSpawn = 'runway';
 const PH = 1 / 240;
-const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/3fa4f2bd0b721af68772bd16ddf2f27e', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
+const ASSET = { weapon: ['/_blob/5d5b70652ba052656a73521308cdf0ca', 'weapon.glb'], operator: ['/_blob/5c6e9d0bc4409941575aea48c54ab879', 'operator.glb'], opJacketMulti: ['/_blob/aa26b2f20bd7f5910ab647e1bf239f62', 'op_jacket_multi.jpg'], opPantsMulti: ['/_blob/a39f09b277b0dbc9eb75f6f189ce61a8', 'op_pants_multi.jpg'], starship: ['/_blob/36eb5312830c9e61a4141755d57558e1', 'starship.glb'], roadster: ['/_blob/be822f6f89b4ac0d74bd73ad41579fd9', 'roadster.glb'], wake: ['/_blob/07e1c72979197ff288b57aa133af6679', 'wake.glb'], zrh: ['/_blob/6330c7417d2f1faca346d97cde90e129', 'zurich.glb'], efa: ['/_blob/c49ae9ad625135155f6592f7a2d6b0a4', 'efa.glb'], f15: ['/_blob/8f4b3059d95efb6e091ba1bb0a34a164', 'f15.glb'], yf23: ['/_blob/6c6c2beb9e6e5209327ea8c224c5877e', 'yf23.glb'], af1: ['/_blob/f28ca7e2e5fcb058d859afc2839890a0', 'af1.glb'], p51: ['/_blob/dff8c9d86e05d479dad8fba2b04a3238', 'p51.glb'], m2k: ['/_blob/eed6b8bf30f11f0ab970cb5f454515f0', 'm2k.glb'], props: ['/_blob/95848eecf1ae15a39418055e6de1f0d7', 'props.glb'], gear: ['/_blob/434981bc7a5a655a0992671900afc6c0', 'gear.glb'], ds: ['/_blob/0de2b4a7da2c28f1a8b67379347dd585', 'darkstar.glb'], sts: ['/_blob/929e9e7421811820f06d2b5ab1cfa3cf', 'sts2.glb'], iss: ['/_blob/2468ecf5a5d458e23b7875e60134d120', 'iss.glb'], astro: ['/_blob/d6eb4c6a7eed2d776585720472032b10', 'astro.glb'], uh60: ['/_blob/28ec8502af65edbc6d3bd7ece17a106b', 'uh60.glb'], ddg: ['/_blob/ef813eead2411b2901ead27e1af43878', 'ddg.glb'], f35: ['/_blob/5f75e178b2e5d521ca359c3269266176', 'f35.glb'], su35: ['/_blob/178f8344e0b44a103fd6e63dba43a8a1', 'su35.glb'], cvn: ['/_blob/b97dc1f6873927418a6544c3665c8f62', 'cvn.glb'], b2: ['/_blob/42f62a47df534f0315a10dc9513e29e1', 'b2.glb'], trees: ['/_blob/d64c7dc2e6d4149e29f57a003bb23d5e', 'trees.glb'], aim9: ['/_blob/8bd86b5f4f6a0a4d9d2cc46697a0e982', 'aim9.glb'], concrete: ['concrete.jpg'] };
 let frameNo = 0;
 function frame(now) {
   requestAnimationFrame(frame); frameNo++;
@@ -4543,7 +4558,7 @@ canvas.addEventListener('mousedown', e => {
   if (!started || paused || e.button !== 0 || !isF22() || camMode !== 'cockpit') return;
   const s = F22C.cursor ? f22Hit(e.clientX, e.clientY) : null;
   if (s) { e.stopImmediatePropagation(); e.preventDefault(); f22Click(s.id); return; }
-  if (F22C.cursor) { F22C.cursor = false; F22C.hover = null; canvas.style.cursor = ''; msg('Mouse captured — press I for the cockpit cursor again', '#9fd4ff'); e.stopImmediatePropagation(); e.preventDefault(); try { canvas.requestPointerLock(); } catch (err) { } }
+  if (F22C.cursor) { F22C.cursor = false; F22C.hover = null; canvas.style.cursor = ''; msg('Mouse captured — press I for the cockpit cursor again', '#9fd4ff'); e.stopImmediatePropagation(); e.preventDefault(); try { lockRaw(); } catch (err) { } }
 }, true);
 addEventListener('mousemove', e => { if (F22C.cursor && isF22() && camMode === 'cockpit' && started && !paused) { const s = f22Hit(e.clientX, e.clientY); F22C.hover = s ? s.id : null; canvas.style.cursor = s ? 'pointer' : 'default'; } else if (F22C.hover) { F22C.hover = null; canvas.style.cursor = ''; } });
 addEventListener('keydown', e => {
@@ -4823,7 +4838,7 @@ addEventListener('keydown', e => {
 }, true);
 addEventListener('mousedown', e => { if (!wpnArmed()) return; if (e.button === 0 && document.pointerLockElement) WS.trig = true; if (e.button === 2) WS.adsHold = true; }, true);
 addEventListener('mouseup', e => { if (e.button === 0) WS.trig = false; if (e.button === 2) WS.adsHold = false; });
-addEventListener('mousemove', e => { if (wpnArmed() && document.pointerLockElement) { WS.mdx += e.movementX; WS.mdy += e.movementY; } });
+addEventListener('mousemove', e => { if (wpnArmed() && document.pointerLockElement) { const [a, b] = mouseDelta(e); WS.mdx += a; WS.mdy += b; } });
 // ---- steel targets beside the runway ----
 const TARGETS = [];
 function setupRange() {
